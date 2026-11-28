@@ -340,7 +340,12 @@ static void pw_tick(void) { if (!P.pw.on) return; VidState pv = video_state(); d
     else { snprintf(m, sizeof m, "%d", (int)ceil(e / 60)); snprintf(tl, sizeof tl, "%s", T1("about {n} min left", "n", m)); }
     size_t l = strlen(line); snprintf(line + l, sizeof line - l, "  \xc2\xb7  %s", tl); }
   status_apply(line); }
+static double failPos, autoNextAt; static int autoNextN; /* etapa-93: where a stream failed, and the next one tried by itself */
+static int codec_refused(void) { const char *tv = video_error(); char lab[1100]; snprintf(lab, sizeof lab, "%s %s", P.sname, P.st.filename); for (char *c = lab; *c; c++) *c = (char)tolower((unsigned char)*c);
+  return (tv && (strstr(tv, "201") || strstr(tv, "203") || strstr(tv, "204") || strstr(tv, "Decoder") || strstr(tv, "decoder") || strstr(tv, "NO_EXCEEDS"))) || strstr(lab, "vc-1") || strstr(lab, "vc1") || strstr(lab, "wvc1"); }
 static void fail(const char *t) { if (live_title() && !P.isTrailer && P.open && !P.closing && live_failover(P.id, P.st.url[0] ? P.st.url : P.url)) { fprintf(stderr, "[player] %s: the channel's next stream instead\n", t); video_unload(); P.live = 0; P.quiet = 1; return; } /* a channel: another of its streams first */
+  { double ft = P.started ? video_time() : 0; failPos = ft > 5 ? ft : failPos; int cr = codec_refused(); /* (read before the unload) */
+    if (cr && autoNextN < 3 && !live_title() && !P.isTrailer && P.st.url[0] && strcmp(store_get("autoNextOnFail", "true"), "false")) { autoNextAt = now_() + 1.5; autoNextN++; } }
   fprintf(stderr, "[player] %s | %s %s %s\n", t, P.type, P.id, P.vid); P.failed = 1; if (live_title()) live_reach_set(P.id, -1); /* (a channel that would not play: off air) */ video_unload(); P.live = 0;
   P.canNext = P.st.url[0] && strcmp(P.type, "other") && !P.isTrailer; if (P.canNext) best_skip(P.st.url); /* OK picks the best of the others */
   char s[400]; snprintf(s, sizeof s, "%s  ·  %s", t, P.canNext ? T("OK: try the next stream  ·  Back: close") : T("Press Back to close")); set_status(s); }
@@ -1018,12 +1023,27 @@ static void nx_finish(void) {
 }
 static void nx_part(StreamGroup *g, int gi, void *ud) {
   (void)gi; if (P.open && P.nx.tok && (unsigned)(uintptr_t)ud == P.nx.tok && !P.nx.done) {
+    /* etapa-93: a season pack: the next episode from the same torrent (same infoHash) before anything else */
+    { char h0[48] = ""; if (!strncmp(P.nx.url, "p2p://", 6)) { const char *a = P.nx.url + 6, *e = strchr(a, '/'); if (e && e - a < 47) snprintf(h0, sizeof h0, "%.*s", (int)(e - a), a); }
+      if (h0[0]) for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (!strncmp(s->url, "p2p://", 6) && !strncasecmp(s->url + 6, h0, strlen(h0)) && s->url[6 + strlen(h0)] == '/' && can_play(s)) {
+        P.nx.best = *s; P.nx.has = 1; P.nx.bs = 1100; free(g->items); fprintf(stderr, "[player] next episode: same pack (%s)\n", h0); nx_finish(); return; } } }
     /* the same bingeGroup is the addon's own word that it is the same kind of file: taken at once (the official rule) */
     if (P.nx.binge[0]) for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (s->url[0] && can_play(s) && !strcmp(s->binge, P.nx.binge)) { P.nx.best = *s; P.nx.has = 1; P.nx.bs = 1000; free(g->items); fprintf(stderr, "[player] next episode: same binge group (%s)\n", P.nx.binge); nx_finish(); return; } }
     for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (!s->url[0] || !can_play(s)) continue; int v = likeness(s); if (!P.nx.has || v > P.nx.bs) { P.nx.bs = v; P.nx.best = *s; P.nx.has = 1; } }
     free(g->items); if (P.nx.has && P.nx.bs >= 95) nx_finish(); return; } /* same addon, quality, group: no need to wait for the slow ones */
   free(g->items);
 }
+/* etapa-93: the next episode's streams asked ~40 s before the end (or at the credits), kept: when it comes, the choice is made at once */
+static struct { char vid[SB_VID]; Stream *it; int n, cap, done; unsigned tok; } PL;
+static void pl_part(StreamGroup *g, int gi, void *ud) { (void)gi;
+  if ((unsigned)(uintptr_t)ud == PL.tok) for (int i = 0; i < g->n; i++) { if (!g->items[i].url[0]) continue; if (PL.n == PL.cap) { int nc = PL.cap ? PL.cap * 2 : 64; if (nc > 400) break; Stream *t = realloc(PL.it, (size_t)nc * sizeof *t); if (!t) break; PL.it = t; PL.cap = nc; } PL.it[PL.n++] = g->items[i]; }
+  free(g->items); }
+static void pl_done(int total, void *ud) { (void)total; if ((unsigned)(uintptr_t)ud == PL.tok) { PL.done = 1; fprintf(stderr, "[player] next episode's streams ready ahead (%d)\n", PL.n); } }
+static void pl_tick(void) {
+  if (!P.open || !P.live || P.isTrailer || !P.next.has || !P.next.vid[0] || live_title() || !strcmp(PL.vid, P.next.vid) || !strcmp(store_get("preloadNext", "true"), "false")) return;
+  double d = dur(), t = video_time(); if (d < 300 || t < d - 40) return;
+  free(PL.it); memset(&PL, 0, sizeof PL); snprintf(PL.vid, sizeof PL.vid, "%s", P.next.vid); static unsigned k; PL.tok = ++k ? k : ++k;
+  sb_streams(P.type, PL.vid, pl_part, pl_done, (void *)(uintptr_t)PL.tok); }
 static void nx_done(int total, void *ud) { (void)total; if (P.open && P.nx.tok && (unsigned)(uintptr_t)ud == P.nx.tok) nx_finish(); }
 static void next_auto(void) {
   if (!P.next.has) { go_next(); return; }
@@ -1032,6 +1052,8 @@ static void next_auto(void) {
   prepare(nv, 0, 0);
   snprintf(P.nx.vid, sizeof P.nx.vid, "%s", nv); snprintf(P.nx.info, sizeof P.nx.info, "%s", info); snprintf(P.nx.binge, sizeof P.nx.binge, "%s", binge); snprintf(P.nx.url, sizeof P.nx.url, "%s", url); snprintf(P.nx.addon, sizeof P.nx.addon, "%s", addon);
   set_status(T("Finding the closest source\xe2\x80\xa6")); P.nx.tok = ++nxTok; if (!P.nx.tok) P.nx.tok = ++nxTok; P.nx.until = now_() + 15;
+  if (!strcmp(PL.vid, nv) && PL.done && PL.n > 0) { /* etapa-93: asked ahead: chosen now */
+    StreamGroup g; memset(&g, 0, sizeof g); g.items = malloc((size_t)PL.n * sizeof(Stream)); if (g.items) { memcpy(g.items, PL.it, (size_t)PL.n * sizeof(Stream)); g.n = PL.n; fprintf(stderr, "[player] next episode: from the streams asked ahead\n"); nx_part(&g, 0, (void *)(uintptr_t)P.nx.tok); if (!P.nx.done) nx_finish(); return; } }
   sb_streams(P.type, nv, nx_part, nx_done, (void *)(uintptr_t)P.nx.tok);
 }
 static void go_next(void) {
@@ -1121,6 +1143,9 @@ static void back(void) {
   if (P.mode == 3) { dismiss_prompt(); return; }
   if (P.seekT >= 0) { cancel_seek(); return; }
   if (P.mode == 1 && !paused()) { hide_osd(); return; }
+  { static double lastBack; /* etapa-93: Back twice to leave (Settings > Playback; a trailer leaves at once) */
+    if (!P.isTrailer && !live_title() && strcmp(store_get("backTwice", "true"), "false") && now_() - lastBack > 2.5) { lastBack = now_(); toast(T("Press Back again to leave"), 2200, NULL); return; }
+    lastBack = 0; }
   close_player(0, 0);
 }
 static void ss_exit(void) { P.ssOn = 0; P.lastAct = now_(); }
@@ -1459,6 +1484,7 @@ static void hand_tick(float dt) { mo_tick(&handA, dt); if (handSnap.fbo && !hand
 static void hand_draw(void) { if (handSnap.fbo && handA.v > 0.001f) gfx_image(handSnap.tex, 0, 0, SB_W, SB_H, 0, WHITE_A((int)(255 * handA.v + .5f)), 0, 1, 1, 0); }
 static void np_stop(void);
 static void prepare(const char *vid, double startAt, int keepSubs) {
+  if (strcmp(vid, P.vid)) { failPos = 0; autoNextN = 0; autoNextAt = 0; } /* etapa-93: another episode: its own */
   resumeMsg[0] = 0; loadGen++; np_stop(); /* (the next episode's pictures made ahead: kept, this one opens with them) */
   int again = P.open; char type[16]; snprintf(type, sizeof type, "%s", P.type);
   float artWas = again ? P.artA.v : 1; /* the art comes back from where it is (the page's .45 s), never at once */
@@ -1561,6 +1587,7 @@ static void on_best_done(const Stream *s, const BestRate *r, void *ud) {
    the player shows that very picture, already loaded, so it always flies in and is never drawn again */
 static char pageLogo[512], pageLogoId[SB_ID];
 static void open_title(const char *type, const char *id) {
+  failPos = 0; autoNextN = 0; autoNextAt = 0;
   if (bestTok) { best_choose_cancel(bestTok); bestTok = 0; }
   if (!P.open) { memset(&P, 0, sizeof P); sx_begin_quick(1); /* the page's logo moves into the player */
     char sk[80]; snprintf(sk, sizeof sk, "logo:%s", id); const char *u = img_src_of(sx_from_tex(sk));
@@ -1586,7 +1613,7 @@ void player_close(void) { close_player(0, 0); }
 int  player_waiting(void) { return P.open && !P.closing && !P.started && !P.failed; }
 /* after a failure: the best of the other streams, behind the same art (the failed one is left out) */
 static void try_next(void) {
-  fprintf(stderr, "[player] trying the next stream\n"); prepare(P.vid, 0, 0);
+  fprintf(stderr, "[player] trying the next stream (from %.0f s)\n", failPos); prepare(P.vid, 0, 0); bestPos = failPos > 5 ? failPos : -1; autoNextAt = 0; /* etapa-93: from the same moment */
   set_status(T("Choosing the best stream")); bestSess++;
   bestTok = best_choose(P.type, P.vid, best_dur(P.meta, P.type), on_best_status, on_best_done, (void *)(uintptr_t)bestSess);
 }
@@ -1958,6 +1985,8 @@ void player_tick(float dt) {
      refused, a playlist that never moves): its next stream, as an error would; the preview gives up the same way */
   if (live_title() && !P.isTrailer && P.started && !P.live && !P.failed && P.vidAt && !video_live() && now_() - P.vidAt > 12) { P.vidAt = 0; fail(T("This channel isn't broadcasting right now")); }
   if (P.nx.tok && !P.nx.done && now_() >= P.nx.until) nx_finish();
+  pl_tick();
+  if (autoNextAt > 0 && now_() >= autoNextAt) { autoNextAt = 0; if (P.failed && P.canNext) { toast(T("The TV can't play this format: trying the next stream"), 2500, NULL); try_next(); } } /* etapa-93 */
   if (P.metaRetryAt && now_() >= P.metaRetryAt) { P.metaRetryAt = 0; if (!P.next.has || !P.videos) ask_meta(); }
   if (P.extRetryAt && now_() >= P.extRetryAt) { P.extRetryAt = 0; load_ext_subs(P.extTry + 1); }
   if (P.adxRetryAt && now_() >= P.adxRetryAt) { P.adxRetryAt = 0; load_addon_subs(P.adxTry + 1); }

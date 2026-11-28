@@ -1,5 +1,7 @@
 /* The streams sheet: an opaque side sheet from the right edge with soft leading corners and a shadow over the page's
    glass, a sentence-case heading, calm rows and the gliding accent highlight under the focus. */
+#include <ctype.h>
+#include "core/store.h"
 #include "screens/livehub.h"
 #include "screens/player.h"
 #include "screens/streams.h"
@@ -213,12 +215,26 @@ static const char *row_desc(int i) {
 #define DS_LH 37.0f   /* 26px at 1.42 */
 #define ICO 26.0f     /* the play mark before the best and resume names, and its room */
 static float head_h(void) { return 26 + text_line_height(24) + 10; }
+/* etapa-93: a stream's marks, read from its own words: resolution, the picture, the codec, the source, the service */
+static int has_tok(const char *l, const char *w) { size_t n = strlen(w); for (const char *p = l; (p = strstr(p, w)); p++) { int a = p == l || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; } return 0; }
+static int badges_of(const Stream *s, const char **out, int max) {
+  char l[1400]; snprintf(l, sizeof l, "%s %s %s", s->name, s->title, s->filename); for (char *c = l; *c; c++) *c = (char)tolower((unsigned char)*c); int n = 0;
+  #define BG(w) do { if (n < max) out[n++] = w; } while (0)
+  if (strstr(l, "2160p") || has_tok(l, "4k") || has_tok(l, "uhd")) BG("4K"); else if (strstr(l, "1080p")) BG("1080p"); else if (strstr(l, "720p")) BG("720p");
+  if (has_tok(l, "dv") || strstr(l, "dovi") || strstr(l, "dolby vision")) BG("DV"); else if (strstr(l, "hdr10+")) BG("HDR10+"); else if (strstr(l, "hdr")) BG("HDR");
+  if (strstr(l, "hevc") || strstr(l, "x265") || strstr(l, "h265") || strstr(l, "h.265")) BG("HEVC"); else if (has_tok(l, "av1")) BG("AV1");
+  if (strstr(l, "remux")) BG("REMUX"); else if (strstr(l, "bluray") || strstr(l, "blu-ray") || strstr(l, "bdrip")) BG("Blu-ray"); else if (strstr(l, "web-dl") || strstr(l, "webdl")) BG("WEB-DL");
+  if (has_tok(l, "nf") || strstr(l, "netflix")) BG("Netflix"); else if (has_tok(l, "amzn") || strstr(l, "amazon")) BG("Prime"); else if (has_tok(l, "dsnp") || strstr(l, "disney")) BG("Disney+"); else if (has_tok(l, "hmax") || has_tok(l, "max")) BG("Max"); else if (has_tok(l, "atvp")) BG("Apple TV+"); else if (has_tok(l, "cr") || strstr(l, "crunchyroll")) BG("Crunchyroll");
+  #undef BG
+  return n; }
+static float badges_w(const char **b, int n) { float w = 0; for (int i = 0; i < n; i++) w += text_width(b[i], 18, 700, 0) + 20 + 8; return w; }
 static void layout(void) {
   if (S.laid) return; S.laid = 1; float y = 0; int lastG = -2;
   for (int i = 0; i < S.n; i++) { int g = S.itemGroup[i];
     S.headY[i] = -1; if (S.filter < 0 && S.kind[i] == R_PLAIN && g != lastG) { S.headY[i] = y; y += head_h(); } if (S.kind[i] == R_PLAIN) lastG = g;
     char *nm = S.nm[i]; row_name(i, nm, sizeof S.nm[i]); const char *ds = row_desc(i); int ico = S.kind[i] != R_PLAIN;
-    int nl = text_wrap_count(nm, LW - 48 - (ico ? ICO + 10 : 0), 2, NM_PX, 600, 0.2f), dl = ds[0] ? text_wrap_count(ds, LW - 48, DS_MAX, DS_PX, 400, 0) : 0;
+    float bw = 0; if (S.kind[i] == R_PLAIN && strcmp(store_get("streamBadges", "true"), "false")) { const char *bb[6]; int nb = badges_of(S.items[i], bb, 6); bw = nb ? badges_w(bb, nb) + 8 : 0; if (bw > LW * 0.5f) bw = LW * 0.5f; }
+    int nl = text_wrap_count(nm, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, 0.2f), dl = ds[0] ? text_wrap_count(ds, LW - 48, DS_MAX, DS_PX, 400, 0) : 0;
     S.itemY[i] = y; S.itemH[i] = 18 + nl * NM_LH + 8 + dl * DS_LH + 20; y += S.itemH[i] + 8; }
 }
 static void tick(float dt) {
@@ -366,7 +382,12 @@ static void draw(void) {
     const char *nm = S.nm[i]; const char *ds = row_desc(i); int ico = S.kind[i] != R_PLAIN;
     float tx = rtl ? lx - 24 + nx : x0 + 24 + nx, ty = iy + 18 + ny; uint32_t nc = f ? ACC_FG : ACC3;
     if (ico) { icon_draw("play", rtl ? tx - ICO : tx, ty + (NM_LH - ICO) / 2 + 1, ICO, nc); tx += rtl ? -(ICO + 10) : ICO + 10; }
-    int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0), 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
+    float bw = 0; if (S.kind[i] == R_PLAIN && strcmp(store_get("streamBadges", "true"), "false")) { const char *bb[6]; int nb = badges_of(S.items[i], bb, 6); /* etapa-93: the marks at the top right */
+      if (nb) { bw = badges_w(bb, nb) + 8; if (bw > LW * 0.5f) bw = LW * 0.5f; float bx = rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, by = iy + 18 + ny + 2;
+        for (int q = 0; q < nb; q++) { float w = text_width(bb[q], 18, 700, 0) + 20; if (!rtl) bx -= w; if ((rtl ? bx + w - (x0 + 24) : x0 + LW - 24 - bx) > LW * 0.5f) break;
+          int hi = !strcmp(bb[q], "4K") || !strcmp(bb[q], "DV") || !strcmp(bb[q], "REMUX"); gfx_rrect(bx, by, w, 30, 8, hi ? (f ? WHITE_A(240) : RGBA(0xe5, 0x1a, 0x2e, 220)) : (f ? col_alpha(ACC_FG, 0.18f) : WHITE_A(36)));
+          text_draw(bb[q], bx + w / 2, by + 15 - text_line_height(18) / 2, 18, 700, hi && f ? RGB(0x15, 0x13, 0x1c) : f ? ACC_FG : WHITE_A(235), 0, 0, ALIGN_CENTER); if (rtl) bx += w + 8; else bx -= 8; } } }
+    int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
     if (ds[0]) text_draw_wrapped(ds, rtl ? lx - 24 + nx : x0 + 24 + nx, ty + (DS_LH - text_line_height(DS_PX)) / 2, LW - 48, DS_MAX, DS_PX, 400, f ? ACC_FG : WHITE_A(204), 0, al, DS_LH);
     if (S.kind[i] != R_PLAIN && f) { float ha = (float)((now - S.restAt - 3) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* resting on it 3 s: how to see all of it, faint */
       if (S.holding || S.info) ha = 0;

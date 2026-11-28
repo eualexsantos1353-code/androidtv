@@ -21,6 +21,7 @@ void sglass_free(SGlass *g) { if (g->t.fbo) gfx_target_free(&g->t); memset(g, 0,
 #include <stdlib.h>
 #include <SDL2/SDL.h>
 void sglass_bake(SGlass *g, float x, float y, float w, float h) {
+  { extern const char *store_get(const char *, const char *); if (!strcmp(store_get("glassPanels", "true"), "false")) { g->ok = 0; tween_set(&g->a, 0); return; } } /* etapa-93: frosted glass off: the sheets solid */
   Uint32 tb0 = SDL_GetTicks();
   int W = (int)ceilf(w / 4), H = (int)ceilf(h / 4); /* the blur works from a quarter of the sheet in each direction */
   int FW = (int)ceilf(w / 2), FH = (int)ceilf(h / 2); if (FW > 1024) { FH = FH * 1024 / FW; FW = 1024; } /* the glass kept at half: smooth when stretched, the grain fine */

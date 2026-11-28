@@ -1,4 +1,5 @@
 #include "core/simkl.h"
+#include "core/anilist.h"
 #include "core/iptv.h"
 #include "ui/qrcard.h"
 #include "ui/widgets.h"
@@ -161,6 +162,11 @@ static void deb_closed(void *ud) { (void)ud; void (*cb)(int, void *) = db.cb; db
 /* Settings > Keys > Simkl: the page for the Client ID; the code to enter comes on the TV after it */
 static int simkl_check(void *ud) { (void)ud; simkl_tick(); return simkl_state() >= 1; }
 static void simkl_closed(void *ud) { (void)ud; }
+static int anilist_check(void *ud) { (void)ud; anilist_tick(); return anilist_state() == 2; } /* etapa-93 */
+void qrcard_show_anilist(void) {
+  anilist_init(); char url[600]; httpd_url("/anilist", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o);
+  o.title = "AniList"; o.sub = T("Scan with your phone: your AniList app's ID, the login, then the token it shows"); o.url = url;
+  o.check = anilist_check; o.doneTitle = T("AniList connected"); o.doneSub = T("Finished anime episodes move your list on"); o.doneHold = 1.8f; o.onClose = simkl_closed; qrcard_show(&o); }
 void qrcard_show_simkl(void) {
   simkl_init(); char url[600]; httpd_url("/simkl", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o);
   o.title = "Simkl"; o.sub = T("Scan with your phone and paste the Client ID of your Simkl app"); o.url = url;

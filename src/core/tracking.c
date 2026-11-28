@@ -2,6 +2,7 @@
 #include "core/organize.h"
 #include "core/traktsync.h"
 #include "core/simkl.h"
+#include "core/anilist.h"
 #include "core/stremio.h"
 #include "core/addons.h"
 #include "core/store.h"
@@ -33,7 +34,7 @@ void tracking_player(const char *type, const char *videoId, int state, double po
   int want = state == 1 ? 1 : state == 2 ? 2 : S.sent;
   double jump = pos - S.lastPos; int seeked = S.sent && (jump > 15 || jump < -5); S.lastPos = pos;
   if (want != S.sent || seeked) { tell(want == 1 ? "start" : "pause", pos, dur); S.sent = want; } }
-void tracking_player_end(double pos, double dur) { if (prof_cur() != 0) return; simkl_player_end(pos, dur); if (S.sent && S.vid[0]) tell("stop", pos, dur > 0 ? dur : pos); memset(&S, 0, sizeof S); }
+void tracking_player_end(double pos, double dur) { if (prof_cur() != 0) return; anilist_finished(S.type, S.vid, pos, dur); /* etapa-93 */ simkl_player_end(pos, dur); if (S.sent && S.vid[0]) tell("stop", pos, dur > 0 ? dur : pos); memset(&S, 0, sizeof S); }
 void tracking_library(const char *type, const char *id, const char *action, const char *videoIds) { tsync_lib_push(type, id, action);
   char ex[1200] = ""; addon_extra_add(ex, sizeof ex, "action", action); if (videoIds && *videoIds) addon_extra_add(ex, sizeof ex, "videoId", videoIds);
   send_all("library", type && *type ? type : "movie", id, ex); }

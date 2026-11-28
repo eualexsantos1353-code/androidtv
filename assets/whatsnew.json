@@ -1,30 +1,35 @@
 {
- "version": "91",
+ "version": "93",
  "items": [
   {
-   "icon": "lib_sort",
-   "title": "Faxina",
-   "text": "Saíram as Stories, as partes de outras TVs (LG webOS e Mac) e arquivos que não serviam mais."
-  },
-  {
-   "icon": "p_subs",
-   "title": "Legenda própria no HDR",
-   "text": "Em filmes HDR e Dolby Vision a legenda e os controles ficam mais suaves (Configurações > Legendas)."
+   "icon": "play",
+   "title": "AniList",
+   "text": "Episódios de anime terminados avançam sua lista no AniList (Conta > Chaves > AniList)."
   },
   {
    "icon": "play",
-   "title": "Barras pretas de verdade",
-   "text": "Filmes com faixas pretas: as bordas agora são preto puro."
+   "title": "Próximo episódio na hora",
+   "text": "As fontes do próximo são buscadas antes do fim; em pacotes de temporada, vem do mesmo torrent."
   },
   {
    "icon": "play",
-   "title": "Outro player",
-   "text": "Botão no player para abrir no Just Player, VLC ou MX, e opção em Sistema > Avançado."
+   "title": "Fonte que trava? Pula sozinho",
+   "text": "Se a TV não toca o formato, tenta a próxima fonte do mesmo ponto."
+  },
+  {
+   "icon": "play",
+   "title": "Voltar duas vezes",
+   "text": "No player, o primeiro Voltar só avisa (desligue em Reprodução)."
   },
   {
    "icon": "lib_sort",
-   "title": "Sinopse que rola",
-   "text": "No Início, a sinopse longa do destaque rola sozinha."
+   "title": "Selos nas fontes",
+   "text": "4K, DV, HEVC, Blu-ray, REMUX e o serviço (Netflix, Prime...) em cada fonte."
+  },
+  {
+   "icon": "lib_sort",
+   "title": "Card que se desfaz",
+   "text": "Terminou um título? O card do Continuar assistindo se desfaz em partículas."
   }
  ],
  "support": {

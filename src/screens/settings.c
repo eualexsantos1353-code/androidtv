@@ -16,6 +16,7 @@
 #include "core/mdblist.h"
 #include "core/debrid.h"
 #include "core/simkl.h"
+#include "core/anilist.h"
 #include "core/organize.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -90,8 +91,8 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "F
 #define NCAT 16
 #define MAXROWS 48
 static Setting profS[2], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
-static Setting advS[6], liveRowOpt, playerOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[17], playS[13], seekS[6], subsS[15], audS[4], lookS[14], langS[44], langOpt, keyS[16], traktS[6], addonS[40], acctS[1], supS[10];
+static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[4], lookS[14], langS[44], langOpt, keyS[20], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -198,6 +199,8 @@ static int keys_opts(void) {
     { int ss = simkl_state(); char sd[160]; if (ss == 1) snprintf(sd, sizeof sd, pt ? "Digite %s em simkl.com/pin" : "Enter %s at simkl.com/pin", simkl_code()); /* (static: the row keeps a pointer) */
       static char sdk[160]; snprintf(sdk, sizeof sdk, "%s", ss == 1 ? sd : ss == 2 ? (pt ? "Conectado: o que voc\xc3\xaa assiste vai para o Simkl" : "Connected: what you watch goes to Simkl") : (pt ? "Anime e s\xc3\xa9ries no Simkl: OK para conectar pelo celular" : "Anime and series on Simkl: OK to connect from your phone"));
       set_act(&keyS[n++], "__simkl", "Simkl", sdk); if (ss) set_act(&keyS[n++], "__simklOff", pt ? "Desconectar o Simkl" : "Disconnect Simkl", pt ? "Para de contar ao Simkl o que voc\xc3\xaa assiste" : "Stops telling Simkl what you watch"); }
+    { int as = anilist_state(); static char ad[160]; if (as == 2) snprintf(ad, sizeof ad, pt ? "Conectado: %s. Epis\xc3\xb3" "dios de anime terminados avan\xc3\xa7" "am sua lista" : "Connected: %s. Finished anime episodes move your list on", anilist_user()); else snprintf(ad, sizeof ad, "%s", pt ? "Sua lista de anime anda sozinha quando voc\xc3\xaa termina um epis\xc3\xb3" "dio" : "Your anime list moves on when you finish an episode");
+      set_act(&keyS[n++], "__anilist", "AniList", ad); if (as == 2) set_act(&keyS[n++], "__anilistOff", pt ? "Desconectar o AniList" : "Disconnect AniList", pt ? "Para de atualizar sua lista no AniList" : "Stops updating your AniList list"); } /* etapa-93 */
     if (has) set_act(&advS[na2++], "__iptvOff", pt ? "Remover a lista IPTV" : "Remove the IPTV list", pt ? "Apaga os links e os canais dela desta TV" : "Deletes the links and its channels from this TV"); }
   return n;
 }
@@ -258,7 +261,7 @@ static unsigned usbSeen;
 static void set_count(const Setting *opts, int n) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) { cats[i].n = n; if (S.cat == i && S.idx >= n) S.idx = n > 0 ? n - 1 : 0; } }
 static void play_layout(void) {
   int on = strcmp(store_get("bgTrailer", "true"), "false") != 0, n = 0;
-  playS[n++] = playBase[4]; playS[n++] = playBase[1]; playS[n++] = playBase[12]; playS[n++] = playBase[14]; playS[n++] = playBase[16]; playS[n++] = playBase[15]; playS[n++] = playBase[8]; playS[n++] = playBase[2]; { const TvCaps *tc = best_caps(); if (tc && tc->dv) playS[n++] = playBase[7]; }
+  playS[n++] = playBase[4]; playS[n++] = playBase[1]; playS[n++] = playBase[18]; playS[n++] = playBase[19]; playS[n++] = playBase[17]; playS[n++] = playBase[12]; playS[n++] = playBase[14]; playS[n++] = playBase[16]; playS[n++] = playBase[15]; playS[n++] = playBase[8]; playS[n++] = playBase[2]; { const TvCaps *tc = best_caps(); if (tc && tc->dv) playS[n++] = playBase[7]; }
   playS[n++] = playBase[13]; /* torrents: how they connect, then their USB cache, last */
   iUsb = n; playS[n++] = playBase[5]; /* the USB cache, last */
   set_count(playS, n);
@@ -266,7 +269,8 @@ static void play_layout(void) {
   if (prev_available()) { seekS[n++] = playBase[10]; /* pictures on the seek bar: only where this app can make them */
     if (strcmp(store_get("seekPreviews", "true"), "false")) seekS[n++] = playBase[11]; } /* (and, while they are on, waiting for them first) */
   set_count(seekS, n);
-  n = 11; lookS[n++] = playBase[3]; /* etapa-89: (Live TV on Home went to Advanced) */ if (on) lookS[n++] = playBase[6]; set_count(lookS, n);
+  set_s(&glassOpt, "glassPanels", "Frosted glass panels", "The side panels and cards show the page behind them, blurred. Off: solid", OO, 2, "true"); /* etapa-93 */
+  n = 11; lookS[n++] = glassOpt; lookS[n++] = playBase[3]; /* etapa-89: (Live TV on Home went to Advanced) */ if (on) lookS[n++] = playBase[6]; set_count(lookS, n);
   set_count(traktS, trakt_opts());
   set_count(supS, about_opts());
 }
@@ -285,6 +289,9 @@ static void build(void) {
   { static const Opt TC[] = { { "auto", "Automatic" }, { "tcp", "TCP only" } }; set_s(&playBase[13], "p2pTcpOnly", "Torrent connections", "TCP only can help on mobile (4G / 5G) routers; a torrent may find fewer peers", TC, 2, "auto"); }
   { static const Opt SW[] = { { "1", "After 1 episode" }, { "2", "After 2 episodes" }, { "3", "After 3 episodes" }, { "0", "Never" } }; /* etapa-72 */
     set_s(&playBase[14], "stillWatching", "Still watching?", "Episodes playing by themselves with no key pressed: then it pauses and asks", SW, 4, "2"); }
+  set_s(&playBase[17], "backTwice", "Back twice to leave", "In the player, Back once only warns: no video closed by mistake", OO, 2, "true"); /* etapa-93 */
+  set_s(&playBase[18], "preloadNext", "Find the next episode's streams ahead", "Near the end of an episode, so the next one starts at once", OO, 2, "true");
+  set_s(&playBase[19], "autoNextOnFail", "Skip streams the TV can't play", "A format the TV refuses (VC-1 and the like): the next stream, from the same moment", OO, 2, "true");
   set_s(&playBase[15], "playerIntro", "Lumen intro", "The Lumen mark for two seconds as a film opens", OO, 2, "true");
   set_s(&playBase[16], "recapCard", "Where you left off", "As a series starts: a few lines on the episode before", OO, 2, "true");
   set_s(&playBase[9], "showChapters", "Chapters", "", OO, 2, "true");
@@ -608,6 +615,8 @@ static int key(int k) {
       if (!strcmp(op->k, "__deb")) { qrcard_show_deb(NULL, NULL); return 1; }
       if (!strcmp(op->k, "__debOff")) { deb_key_clear(); relang(); return 1; }
       if (!strcmp(op->k, "__simkl")) { qrcard_show_simkl(); return 1; }
+      if (!strcmp(op->k, "__anilist")) { qrcard_show_anilist(); return 1; }
+      if (!strcmp(op->k, "__anilistOff")) { anilist_unlink(); relang(); return 1; }
       if (!strcmp(op->k, "__prof")) { profpick_open(0); return 1; }
       if (!strcmp(op->k, "__simklOff")) { simkl_unlink(); relang(); return 1; }
       if (!strcmp(op->k, "__cloud")) { DetailParams cp; memset(&cp, 0, sizeof cp); snprintf(cp.it.type, sizeof cp.it.type, "cloud"); snprintf(cp.it.id, sizeof cp.it.id, "cloud"); snprintf(cp.it.name, sizeof cp.it.name, "%s", deb_service_name()); app_go(SCR_SIM, &cp, 0); return 1; }

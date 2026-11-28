@@ -990,8 +990,15 @@ static void row_draw(Board *b, Row *r, int ri, float y, int near, float rowA) {
   int i0 = (int)(off / step) - 1, i1 = (int)((off + SB_W - 48) / step) + 1; if (i0 < 0) i0 = 0; if (i1 > r->items.n - 1) i1 = r->items.n - 1;
   if (ca < 1) gfx_opacity_push(ca);
   prep_check(r); lift_fade(1 - melt); /* (no shadow or glass of its own over the trailer) */
-  if (r->ngone) { float gk = (float)((app_now() - r->goneAt) / 0.38); if (gk >= 1) { r->ngone = 0; free(r->gone); r->gone = NULL; } else { gk = ease_apply(EASE_CSS_EASEOUT, gk); float s = 0.86f + 0.14f * (1 - gk); /* the ones taken out: fading and shrinking where they stood */
+  if (r->ngone) { int dz = strcmp(store_get("cwDissolve", "true"), "false"); float gk = (float)((app_now() - r->goneAt) / (dz ? 0.95 : 0.38)); if (gk >= 1) { r->ngone = 0; free(r->gone); r->gone = NULL; } else { float raw = gk; gk = ease_apply(EASE_CSS_EASEOUT, gk); float s = 0.86f + 0.14f * (1 - gk); /* the ones taken out: fading and shrinking where they stood */
     for (int g = 0; g < r->ngone; g++) { float gx = row_x0(r) + r->goneIdx[g] * step - r->goneOff; if (rtl) gx = SB_W - gx - cw; if (gx > SB_W || gx + cw < 0) continue;
+      if (dz) { /* etapa-93: it dissolves: the card wiped away from the bottom up while it lifts, its specks drifting up and out */
+        float cut = ch * (1 - ease_apply(EASE_IN_OUT, raw)); gfx_clip_push(gx - 20, cy - 20 - 30 * raw, cw + 40, cut + 20); gfx_opacity_push(1 - 0.35f * raw); gfx_offset_push(0, -30 * raw);
+        if (r->round) card_draw_round(&r->gone[g], gx, cy, cw); else card_draw_wh(&r->gone[g], gx, cy, cw, ch, r->wide, r->label, 0); gfx_offset_pop(); gfx_opacity_pop(); gfx_clip_pop();
+        unsigned h = 2166136261u; for (const char *c = r->gone[g].id; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+        for (int q = 0; q < 46; q++) { h = h * 1103515245u + 12345u; float fx = (float)((h >> 8) % 1000) / 1000.f; h = h * 1103515245u + 12345u; float sp = 0.4f + (float)((h >> 8) % 1000) / 1600.f; h = h * 1103515245u + 12345u; float dl = (float)((h >> 8) % 1000) / 2500.f;
+          float t = (raw - dl) / 0.6f; if (t <= 0 || t >= 1) continue; float px = gx + fx * cw + (fx - 0.5f) * 40 * t, py = cy + cut - 30 * raw - 120 * sp * t; float rr = 3.5f * (1 - t) + 1;
+          gfx_circle(px, py, rr, q % 3 ? WHITE_A((int)(210 * (1 - t))) : col_alpha(ACC | 0xff000000u, 0.9f * (1 - t))); } continue; }
       gfx_opacity_push(1 - gk); gfx_scale_push(s, s, gx + cw / 2, cy + ch / 2); if (r->round) card_draw_round(&r->gone[g], gx, cy, cw); else card_draw_wh(&r->gone[g], gx, cy, cw, ch, r->wide, r->label, 0); gfx_scale_pop(); gfx_opacity_pop(); } } }
   for (int i = i0; i <= i1; i++) {
     float x = row_x0(r) + i * step - off; if (rtl) x = SB_W - x - cw; /* (the ones after one taken out glide back: move_x) */

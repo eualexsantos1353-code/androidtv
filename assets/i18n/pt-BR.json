@@ -1460,5 +1460,21 @@
 "This app": "Este app",
 "Another player": "Outro player",
 "Another player: Just Player, VLC or MX open each stream (torrents always play here)": "Outro player: Just Player, VLC ou MX abrem cada fonte (torrents sempre tocam aqui)",
-"Player, IPTV list": "Player, lista IPTV"
+"Player, IPTV list": "Player, lista IPTV",
+"AniList connected: {name}": "AniList conectado: {name}",
+"AniList didn't accept this token": "O AniList não aceitou esse token",
+"AniList: episode {n} marked": "AniList: episódio {n} marcado",
+"Scan with your phone: your AniList app's ID, the login, then the token it shows": "Escaneie com o celular: o ID do seu app do AniList, o login e depois o token que ele mostra",
+"AniList connected": "AniList conectado",
+"Finished anime episodes move your list on": "Episódios de anime terminados avançam sua lista",
+"Press Back again to leave": "Aperte Voltar de novo para sair",
+"Back twice to leave": "Voltar duas vezes para sair",
+"In the player, Back once only warns: no video closed by mistake": "No player, o primeiro Voltar só avisa: nada de fechar o vídeo sem querer",
+"Find the next episode's streams ahead": "Buscar antes as fontes do próximo episódio",
+"Near the end of an episode, so the next one starts at once": "Perto do fim do episódio, para o próximo começar na hora",
+"Skip streams the TV can't play": "Pular fontes que a TV não toca",
+"A format the TV refuses (VC-1 and the like): the next stream, from the same moment": "Um formato que a TV recusa (VC-1 e parecidos): a próxima fonte, do mesmo ponto",
+"The TV can't play this format: trying the next stream": "A TV não toca esse formato: tentando a próxima fonte",
+"Frosted glass panels": "Painéis de vidro fosco",
+"The side panels and cards show the page behind them, blurred. Off: solid": "Os painéis laterais e os cartões mostram a tela de trás, desfocada. Desligado: sólidos"
 }
