@@ -412,6 +412,64 @@ unsigned char *net_fetch_sync_hdr(const char *url, const char *hdr, size_t *len,
   return r.body;
 }
 
+/* ---- etapa-95: a plugin's fetch (worker threads only: it blocks) --------------------------------
+   any method, its own headers and body; redirects followed by hand so every hop is checked; never the TV's own
+   network (localhost, private and link-local addresses), never past maxBytes */
+#include <netdb.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+static int addr_private(const struct sockaddr *sa) {
+  if (sa->sa_family == AF_INET) { uint32_t a = ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
+    return (a >> 24) == 0 || (a >> 24) == 10 || (a >> 24) == 127 || (a >> 16) == 0xA9FE || (a >> 20) == 0xAC1 || (a >> 16) == 0xC0A8 || (a >> 22) == (100u << 2 | 1) || a == 0xFFFFFFFFu || (a >> 28) == 0xE; }
+  if (sa->sa_family == AF_INET6) { const unsigned char *b = ((const struct sockaddr_in6 *)sa)->sin6_addr.s6_addr; static const unsigned char lo[16] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1}, z[16] = {0};
+    if (!memcmp(b, lo, 16) || !memcmp(b, z, 16)) return 1; if ((b[0] & 0xFE) == 0xFC) return 1; if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return 1;
+    if (!memcmp(b, z, 10) && b[10] == 0xFF && b[11] == 0xFF) { struct sockaddr_in v4; memset(&v4, 0, sizeof v4); v4.sin_family = AF_INET; memcpy(&v4.sin_addr, b + 12, 4); return addr_private((struct sockaddr *)&v4); } }
+  return 0; }
+int net_url_public(const char *url) {
+  const char *p = !strncmp(url, "https://", 8) ? url + 8 : !strncmp(url, "http://", 7) ? url + 7 : NULL; if (!p) return 0;
+  const char *at = strpbrk(p, "/?#"); size_t hl = at ? (size_t)(at - p) : strlen(p); const char *cred = memchr(p, '@', hl); if (cred) { hl -= (size_t)(cred + 1 - p); p = cred + 1; }
+  char host[256]; if (hl == 0 || hl >= sizeof host) return 0; memcpy(host, p, hl); host[hl] = 0;
+  char *h = host; if (*h == '[') { h++; char *e = strchr(h, ']'); if (!e) return 0; *e = 0; } else { char *c = strrchr(h, ':'); if (c) *c = 0; }
+  if (!*h || !strcasecmp(h, "localhost") || strstr(h, ".local") || strstr(h, ".internal")) return 0;
+  struct addrinfo hints, *res = NULL; memset(&hints, 0, sizeof hints); hints.ai_socktype = SOCK_STREAM; if (getaddrinfo(h, NULL, &hints, &res) || !res) return 0;
+  int ok = 1; for (struct addrinfo *a = res; a; a = a->ai_next) if (addr_private(a->ai_addr)) { ok = 0; break; } freeaddrinfo(res); return ok; }
+typedef struct { unsigned char *b; size_t len, cap, max; int over; char *hdr; size_t hlen, hcap; } XBuf;
+static size_t x_data(char *p, size_t s, size_t n, void *ud) { XBuf *x = ud; size_t k = s * n; if (x->len + k > x->max) { x->over = 1; return 0; }
+  if (x->len + k + 1 > x->cap) { size_t nc = (x->len + k + 1) * 2; if (nc > x->max + 1) nc = x->max + 1; unsigned char *t = realloc(x->b, nc); if (!t) return 0; x->b = t; x->cap = nc; }
+  memcpy(x->b + x->len, p, k); x->len += k; x->b[x->len] = 0; return k; }
+static size_t x_hdr(char *p, size_t s, size_t n, void *ud) { XBuf *x = ud; size_t k = s * n; if (k >= 5 && !strncmp(p, "HTTP/", 5)) x->hlen = 0; /* (a new response: the last one's headers forgotten) */
+  if (x->hlen + k + 1 > x->hcap) { size_t nc = (x->hlen + k + 1) * 2; if (nc > 65536) return k; char *t = realloc(x->hdr, nc); if (!t) return k; x->hdr = t; x->hcap = nc; }
+  memcpy(x->hdr + x->hlen, p, k); x->hlen += k; x->hdr[x->hlen] = 0; return k; }
+unsigned char *net_fetch_ex(const char *method, const char *url, const char *headers, const char *body, size_t bodyLen, size_t maxBytes, int timeoutMs,
+                            int *status, size_t *len, char **respHeaders, char *finalUrl, size_t finalCap) {
+  *status = 0; *len = 0; if (respHeaders) *respHeaders = NULL; if (finalUrl && finalCap) snprintf(finalUrl, finalCap, "%s", url);
+  if (!f_easy_init && !resolve()) return NULL;
+  char cur[4096]; snprintf(cur, sizeof cur, "%s", url); char meth[16]; snprintf(meth, sizeof meth, "%s", method && *method ? method : "GET");
+  const char *bd = body; size_t bl = bodyLen; XBuf x;
+  for (int hop = 0; hop < 8; hop++) {
+    if (!net_url_public(cur)) { fprintf(stderr, "[ext] fetch refused (not a public address): %.120s\n", cur); return NULL; }
+    memset(&x, 0, sizeof x); x.max = maxBytes ? maxBytes : (5u << 20);
+    CURL *c = f_easy_init(); if (!c) return NULL;
+    struct curl_slist *hs = NULL; if (headers) { const char *q = headers; while (*q) { const char *e = strchr(q, '\n'); size_t l = e ? (size_t)(e - q) : strlen(q); if (l > 0 && l < 2000) { char line[2000]; memcpy(line, q, l); line[l] = 0; if (line[l - 1] == '\r') line[l - 1] = 0; hs = f_slist_append(hs, line); } if (!e) break; q = e + 1; } }
+    if (hs) f_easy_setopt(c, CURLOPT_HTTPHEADER, hs);
+    f_easy_setopt(c, CURLOPT_URL, cur); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, x_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &x); f_easy_setopt(c, CURLOPT_HEADERFUNCTION, x_hdr); f_easy_setopt(c, CURLOPT_HEADERDATA, &x);
+    f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 0L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeoutMs);
+    f_easy_setopt(c, CURLOPT_USERAGENT, ua()); f_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, ""); if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
+    if (strcmp(meth, "GET")) { if (strcmp(meth, "POST")) f_easy_setopt(c, CURLOPT_CUSTOMREQUEST, meth); if (bd) { f_easy_setopt(c, CURLOPT_POSTFIELDS, bd); f_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)bl); } else if (!strcmp(meth, "POST")) { f_easy_setopt(c, CURLOPT_POSTFIELDS, ""); f_easy_setopt(c, CURLOPT_POSTFIELDSIZE, 0L); } }
+    if (!strcmp(meth, "HEAD")) f_easy_setopt(c, CURLOPT_NOBODY, 1L);
+    CURLcode rc = f_easy_perform(c); long code = 0; f_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code); f_easy_cleanup(c); if (hs) f_slist_free_all(hs);
+    if (x.over) { fprintf(stderr, "[ext] fetch over %zu bytes: %.120s\n", x.max, cur); free(x.b); free(x.hdr); return NULL; }
+    if (rc != CURLE_OK && rc != CURLE_WRITE_ERROR) { free(x.b); free(x.hdr); return NULL; }
+    if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && x.hdr) { /* the next hop, checked like the first */
+      char loc[4096] = ""; for (char *l = x.hdr; *l; ) { char *e = strstr(l, "\n"); if (!strncasecmp(l, "location:", 9)) { const char *v = l + 9; while (*v == ' ') v++; size_t n2 = e ? (size_t)(e - v) : strlen(v); while (n2 && (v[n2 - 1] == '\r' || v[n2 - 1] == ' ')) n2--; if (n2 < sizeof loc) { memcpy(loc, v, n2); loc[n2] = 0; } break; } if (!e) break; l = e + 1; }
+      if (loc[0]) { char nx[4096]; if (!strncmp(loc, "http://", 7) || !strncmp(loc, "https://", 8)) snprintf(nx, sizeof nx, "%s", loc);
+          else { const char *sch = strstr(cur, "://"); const char *pa = sch ? strchr(sch + 3, '/') : NULL; size_t base = pa ? (size_t)(pa - cur) : strlen(cur); if (loc[0] == '/') snprintf(nx, sizeof nx, "%.*s%s", (int)base, cur, loc); else { const char *ls = strrchr(cur, '/'); snprintf(nx, sizeof nx, "%.*s/%s", (int)(ls && ls > cur + base ? ls - cur : (long)base), cur, loc); } }
+        snprintf(cur, sizeof cur, "%s", nx); if (code == 303 || ((code == 301 || code == 302) && !strcmp(meth, "POST"))) { snprintf(meth, sizeof meth, "GET"); bd = NULL; bl = 0; }
+        free(x.b); free(x.hdr); continue; } }
+    *status = (int)code; *len = x.len; if (respHeaders) *respHeaders = x.hdr; else free(x.hdr); if (finalUrl && finalCap) snprintf(finalUrl, finalCap, "%s", cur);
+    if (!x.b) { x.b = malloc(1); if (x.b) x.b[0] = 0; } return x.b; }
+  return NULL; }
+
 /* ---- a download read as it arrives (worker threads only: it blocks) ---------------------------- */
 typedef struct { NetSink sink; void *ud; int stopped; } StreamCtx;
 static size_t stream_data(char *p, size_t s, size_t n, void *ud) { StreamCtx *x = ud; if (!x->sink((const unsigned char *)p, s * n, x->ud)) { x->stopped = 1; return 0; } return s * n; }

@@ -35,6 +35,12 @@ unsigned char *net_fetch_sync(const char *url, size_t *len, int *status, int tim
 void net_fetch_stats(long *n, long *fresh); /* the synchronous fetches so far, and how many opened a new connection */
 /* the same with one extra request header ("Authorization: Bearer ..."), NULL for none */
 unsigned char *net_fetch_sync_hdr(const char *url, const char *extraHeader, size_t *len, int *status, int timeoutMs);
+/* etapa-95: a plugin's request (worker threads only): any method, header lines ("Name: value\n"), a body; every hop
+   must be a public http(s) address; at most maxBytes (0: 5 MB); any status answers (status 0: it failed or was refused).
+   The body (NUL-ended) and *respHeaders (the raw header lines) are the caller's to free. */
+unsigned char *net_fetch_ex(const char *method, const char *url, const char *headers, const char *body, size_t bodyLen, size_t maxBytes, int timeoutMs,
+                            int *status, size_t *len, char **respHeaders, char *finalUrl, size_t finalCap);
+int net_url_public(const char *url); /* 1: http(s) to a host that resolves only to public addresses */
 
 /* A GET read as it arrives, for worker threads (it blocks): sink gets each piece, and (p NULL, n 0) now and then
    while nothing comes; returning 0 stops the download. Returns the HTTP status of a finished download, 0 when it

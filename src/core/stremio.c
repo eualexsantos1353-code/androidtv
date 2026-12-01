@@ -1,3 +1,4 @@
+#include "core/ext.h"
 #include "core/organize.h"
 #include "platform/plat.h"
 #include <pthread.h>
@@ -1049,6 +1050,7 @@ int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int m
   if (video_streams(type, vid)) { if (max > 0) copy_str(names[0], 96, T("This title")); return max > 0; }
   cJSON *a = sb_addons(); const cJSON *ad; int n = 0;
   if (a) cJSON_ArrayForEach(ad, a) { if (n >= max) break; if (!addon_serves(ad, "stream", type, vid)) continue; copy_str(names[n++], 96, addon_name(ad)); }
+  { int pi[32], np = ext_for(type, vid, pi, 32); for (int k = 0; k < np && n < max; k++) copy_str(names[n++], 96, ext_at(pi[k])->name); } /* etapa-95: the Nuvio plugins after the addons */
   return n;
 }
 /* only >= 0: that one of the addons serving the video (in the user's order), alone */
@@ -1063,6 +1065,10 @@ static unsigned streams_req(const char *type, const char *vid, int only, StreamP
     StreamPart *p = calloc(1, sizeof *p); p->req = r; p->idx = idx++; copy_str(p->name, sizeof p->name, addon_name(ad));
     char base[512], url[900]; addon_base(ad, base, sizeof base); addon_url(url, sizeof url, base, "stream", type, vid, NULL);
     r->pending++; net_get_timeout(url, 45000, on_streams, p); } /* slow debrid addons can take 20-30 s: the phone and PC apps wait as long */
+  { int pi[32], np = ext_for(type, vid, pi, 32); /* etapa-95: each Nuvio plugin on, as one more addon (its streams come back as a local file) */
+    for (int k = 0; k < np; k++) { if (only >= 0 && idx != only) { idx++; continue; }
+      StreamPart *p = calloc(1, sizeof *p); p->req = r; p->idx = idx++; copy_str(p->name, sizeof p->name, ext_at(pi[k])->name);
+      r->pending++; ext_run(pi[k], type, vid, on_streams, p); } }
   r->count = r->pending; if (!r->pending) { done(0, ud); free(r); return 0; }
   if (ans) ans(r->pending, r->count, ud); /* (how many were asked, at once: a wait can say how many are left from its start) */
   return r->tok;

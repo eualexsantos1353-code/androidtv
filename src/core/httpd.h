@@ -33,6 +33,7 @@ void httpd_set_deb_handler(int (*fn)(const char *svc, const char *key)); /* /deb
 /* the IPTV page's Save (the IPTV module): the list link and the guide link as typed; 1 = kept */
 void httpd_set_iptv_handler(int (*fn)(const char *m3u, const char *epg));
 void httpd_set_simkl_handler(int (*fn)(const char *key));
+void httpd_set_ext_handler(int (*fn)(const char *url)); /* etapa-95: a Nuvio repository's address (server thread) */
 void httpd_set_anilist_handler(int (*fn)(const char *key)); /* etapa-93: AniList's token pasted on the phone (server thread) */ /* Simkl's Client ID pasted on the phone (server thread) */
 /* etapa-83: the Duo session: /duo, /duo/state, /duo/vote (server thread): a malloc'd body and its content type, NULL = 204 */
 void httpd_set_duo_handler(char *(*fn)(const char *path, const char *query, const char **ctype));

@@ -2,6 +2,7 @@
    the end), the focused category's settings on a see-through panel beside them; one accent highlight glides from
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
+#include "core/ext.h"
 #include "core/iptv.h"
 #include "core/live.h"
 #include "screens/settings.h"
@@ -88,11 +89,11 @@ static const Opt BGS[] = { { "0", "None" }, { "1", "Solid" }, { ".6", "Transpare
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt SS_OPTS[] = { { "0", "Off" }, { "1", "1 min" }, { "2", "2 min" }, { "5", "5 min" }, { "10", "10 min" } };
 static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "graphite", "Graphite" } };
-#define NCAT 16
+#define NCAT 17
 #define MAXROWS 48
 static Setting profS[2], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
 static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[4], lookS[14], langS[44], langOpt, keyS[20], traktS[6], addonS[40], acctS[1], supS[10];
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[4], lookS[14], langS[44], langOpt, keyS[20], extS[90], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -181,6 +182,20 @@ static int lang_opts(void) {
   if (!tmdb_builtin()) set_act(&langS[n++], "__keys", "Titles and descriptions", tmdbOn ? "In the app\xe2\x80\x99s language, from TMDB (under Keys)" : "Only in English. Add a TMDB key under Keys");
   return n;
 }
+static int extSeen = -1;
+static int ext_opts(void) { /* etapa-95: Settings › Plugins: add a repository, refresh, the repositories (OK removes), each plugin's switch */
+  int pt = !strncmp(i18n_lang(), "pt", 2), n = 0; extSeen = ext_serial();
+  set_act(&extS[n++], "__ext", pt ? "Adicionar reposit\xc3\xb3rio" : "Add a repository", pt ? "Plugins do Nuvio: OK e cole o link do manifest.json pelo celular" : "Nuvio plugins: OK, then paste the manifest.json link from your phone");
+  if (ext_repo_count()) set_act(&extS[n++], "__extRefresh", pt ? "Atualizar plugins" : "Update plugins", pt ? "L\xc3\xaa os reposit\xc3\xb3rios de novo (a TV tamb\xc3\xa9m faz isso 2 vezes por dia)" : "Reads the repositories again (the TV also does it twice a day)");
+  for (int i = 0; i < ext_repo_count() && n < 88; i++) { char ds[200]; char k[32]; snprintf(k, sizeof k, "__extRepo:%d", i);
+    if (ext_repo_ok(i)) snprintf(ds, sizeof ds, pt ? "%d plugins \xc2\xb7 OK para remover" : "%d plugins \xc2\xb7 OK to remove", ext_repo_n(i)); else snprintf(ds, sizeof ds, "%s", pt ? "N\xc3\xa3o respondeu na \xc3\xbaltima leitura \xc2\xb7 OK para remover" : "Didn't answer last time \xc2\xb7 OK to remove");
+    set_act(&extS[n], k, ext_repo_name(i), ds); extS[n].danger = 1; n++; }
+  for (int i = 0; i < ext_count() && n < 90; i++) { const ExtPlugin *e = ext_at(i); char k[80], ds[200]; snprintf(k, sizeof k, "extOn_%s", e->key);
+    const char *er = ext_last_error(i);
+    snprintf(ds, sizeof ds, "%s%s%s%s%s%s", e->types == 1 ? (pt ? "Filmes" : "Films") : e->types == 2 ? (pt ? "S\xc3\xa9ries" : "Series") : (pt ? "Filmes e s\xc3\xa9ries" : "Films and series"),
+      e->langs[0] ? " \xc2\xb7 " : "", e->langs, e->ready ? "" : (pt ? " \xc2\xb7 c\xc3\xb3" "digo n\xc3\xa3o baixado" : " \xc2\xb7 code not downloaded"), er[0] ? " \xc2\xb7 " : "", er);
+    set_s(&extS[n++], k, e->name, ds, OO, 2, e->defOn ? "true" : "false"); }
+  return n; }
 static int keys_opts(void) {
   int n = 0; tmdbOn = tmdb_has_key(); traktOn = trakt_has_key();
   if (!tmdb_builtin()) set_act(&keyS[n++], "__tmdb", "Titles and descriptions", tmdbOn ? "In the app\xe2\x80\x99s language, from TMDB. OK to change the key" : "Only in English. OK to add a TMDB key from your phone");
@@ -358,7 +373,7 @@ static void build(void) {
     s->opts = s->dyn; s->nopts = n; }
   memset(advS, 0, sizeof advS); int nl = lang_opts(), nk = keys_opts(), na = addon_opts(), nadv = adv_opts();
   set_act(&acctS[0], "__logout", "Log out", ""); /* (who it is: the card above it) */
-  int nab = about_opts(); int np = prof_opts(), noh = org_opts('h'), nos = org_opts('s'), nsf = sf_opts();
+  int nab = about_opts(); int nx = ext_opts(); int np = prof_opts(), noh = org_opts('h'), nos = org_opts('s'), nsf = sf_opts();
   /* grouped by task: what you watch, what the screens look like, account and system; Log out on its own, last */
   Cat c[NCAT] = { /* etapa-89: four groups: Watch, Screens, Account, System (Advanced and Log out last) */
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
@@ -373,6 +388,7 @@ static void build(void) {
     { "Account", "Profiles", "set_prof", "Who's watching: each profile with its own account and picture", NULL, profS, np, 0 },
     { "Account", "Trakt", "set_trakt", "Track what you watch", "trakt", traktS, 1, 0 },
     { "Account", "Addons", "set_addon", "", NULL, addonS, na, 0 },
+    { "Account", "Plugins", "set_addon", "Nuvio plugins: more sources beside the addons", NULL, extS, nx, 0 }, /* etapa-95 */
     { "Account", "Keys", "set_keys", "Titles in your language, ratings and reviews", "keys", keyS, nk, 0 },
     { "System", "Updates and help", "info", "Version, update now, what's new, logs", "about", supS, nab, 0 },
     { "System", "Advanced", "set_net", "Player, IPTV list", NULL, advS, nadv, 0 },
@@ -616,6 +632,9 @@ static int key(int k) {
       if (!strcmp(op->k, "__debOff")) { deb_key_clear(); relang(); return 1; }
       if (!strcmp(op->k, "__simkl")) { qrcard_show_simkl(); return 1; }
       if (!strcmp(op->k, "__anilist")) { qrcard_show_anilist(); return 1; }
+      if (!strcmp(op->k, "__ext")) { qrcard_show_ext(); return 1; } /* etapa-95 */
+      if (!strcmp(op->k, "__extRefresh")) { ext_refresh(); toast(!strncmp(i18n_lang(), "pt", 2) ? "Atualizando os plugins\xe2\x80\xa6" : "Updating the plugins\xe2\x80\xa6", 2000, NULL); return 1; }
+      if (!strncmp(op->k, "__extRepo:", 10)) { ext_repo_remove(atoi(op->k + 10)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Reposit\xc3\xb3rio removido" : "Repository removed", 2000, NULL); return 1; }
       if (!strcmp(op->k, "__anilistOff")) { anilist_unlink(); relang(); return 1; }
       if (!strcmp(op->k, "__prof")) { profpick_open(0); return 1; }
       if (!strcmp(op->k, "__simklOff")) { simkl_unlink(); relang(); return 1; }
@@ -634,6 +653,7 @@ static Tween catFk[32], catCk[32]; /* a category: focused / the one shown while 
 static void tick(float dt) {
   ab_tick();
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
+  if (extSeen >= 0 && ext_serial() != extSeen) { int ci = cat_ix(extS); int n = ext_opts(); if (ci >= 0) { cats[ci].n = n; if (S.cat == ci && S.idx >= n) S.idx = n - 1; } S.dirty = 1; } /* etapa-95: a repository read, added or removed */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */
   if (S.dirty) layout();

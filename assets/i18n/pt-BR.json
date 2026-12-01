@@ -1476,5 +1476,10 @@
 "A format the TV refuses (VC-1 and the like): the next stream, from the same moment": "Um formato que a TV recusa (VC-1 e parecidos): a próxima fonte, do mesmo ponto",
 "The TV can't play this format: trying the next stream": "A TV não toca esse formato: tentando a próxima fonte",
 "Frosted glass panels": "Painéis de vidro fosco",
-"The side panels and cards show the page behind them, blurred. Off: solid": "Os painéis laterais e os cartões mostram a tela de trás, desfocada. Desligado: sólidos"
+"The side panels and cards show the page behind them, blurred. Off: solid": "Os painéis laterais e os cartões mostram a tela de trás, desfocada. Desligado: sólidos",
+"Plugins": "Plugins",
+"Nuvio plugins: more sources beside the addons": "Plugins do Nuvio: mais fontes além dos addons",
+"Scan with your phone and paste the address of a plugin repository (its manifest.json)": "Escaneie com o celular e cole o endereço de um repositório de plugins (o manifest.json)",
+"Repository added": "Repositório adicionado",
+"Its plugins are downloading: they show up in this list": "Os plugins estão sendo baixados: eles aparecem nesta lista"
 }

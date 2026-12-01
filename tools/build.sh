@@ -50,7 +50,7 @@ OPT="-O2 -fno-strict-aliasing -ffunction-sections -fdata-sections"
 if [ -n "${SB_FP:-}" ]; then OPT="$OPT -fno-omit-frame-pointer -marm"; fi  # SB_FP=1: frame pointers for the profiler
 if [ -n "${SB_ASAN:-}" ]; then OPT="-O1 -g -fsanitize=address -fno-omit-frame-pointer"; B="$B-asan"; mkdir -p "$B/tp" "$B/obj"; fi  # SB_ASAN=1 tools/build.sh mac: a sanitizer build in build/mac-asan
 APPID="${APPID:-tv.stremioorigin.app}"
-CFLAGS="$OPT -std=c11 -D_GNU_SOURCE -DSB_APP_ID=\"$APPID\" -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers $TFLAGS -I$ROOT/src -I$TP/freetype/include -I$TP/harfbuzz/src -I$TP/fribidi/lib -I$TP/config/fribidi -I$TP/cjson -I$TP/stb -I$TP/qrcodegen -I$TP/webp -I$TP/crypto -I$TP/libass"
+CFLAGS="$OPT -std=c11 -D_GNU_SOURCE -DSB_APP_ID=\"$APPID\" -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers $TFLAGS -I$ROOT/src -I$TP/quickjs -I$TP/freetype/include -I$TP/harfbuzz/src -I$TP/fribidi/lib -I$TP/config/fribidi -I$TP/cjson -I$TP/stb -I$TP/qrcodegen -I$TP/webp -I$TP/crypto -I$TP/libass"
 
 # ---- built-in keys ------------------------------------------------------------------------
 # The app's own keys (Trakt, TMDB) come from a private file outside the repo, KEYS=$ORIGIN_BUILD/keys.env
@@ -107,6 +107,12 @@ if [ ! -f "$B/tp/libass.a" ]; then   # libass (styled ASS / SSA subtitles) on th
   $AR rcs "$B/tp/libass.a" "$B"/tp/ass/*.o
 fi
 
+if [ ! -f "$B/tp/libqjs.a" ]; then   # etapa-95: QuickJS-ng (MIT), the JavaScript engine the Nuvio plugins run in
+  echo "== quickjs ($TARGET)"; mkdir -p "$B/tp/qjs"
+  for f in quickjs libregexp libunicode dtoa; do $CC -w $OPT -std=gnu11 -D_GNU_SOURCE -I$TP/quickjs -c "$TP/quickjs/$f.c" -o "$B/tp/qjs/$f.o"; done
+  $AR rcs "$B/tp/libqjs.a" "$B"/tp/qjs/*.o
+fi
+
 # ---- the app -------------------------------------------------------------------------------
 echo "== app ($TARGET)"
 OBJS=()
@@ -123,7 +129,7 @@ for f in "$ROOT"/src/core/*.c "$ROOT"/src/ui/*.c "$ROOT"/src/screens/*.c "$ROOT"
   OBJS+=("$o")
 done
 if [ -n "${ABI:-}" ]; then   # Android TV: the shared library SDL's activity loads (symbols kept in libmain.dbg.so for crash addresses)
-  $CXX $OPT -shared -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-soname,libmain.so -o "$B/libmain.dbg.so" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS
+  $CXX $OPT -shared -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-soname,libmain.so -o "$B/libmain.dbg.so" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" "$B/tp/libqjs.a" $LIBS
   "$NBIN/llvm-nm" -D -u --format=just-symbols "$B/libmain.dbg.so" | grep -q "^plat_\|^video_" && { echo "missing platform calls:"; "$NBIN/llvm-nm" -D -u --format=just-symbols "$B/libmain.dbg.so" | grep "^plat_\|^video_"; exit 1; }
   python3 -c 'import hashlib,sys; p=sys.argv[1]; d=bytearray(open(p,"rb").read()); i=d.find(b"SBBUILDID:"+b"."*32)
 if i>=0: d[i+10:i+42]=hashlib.sha256(bytes(d)).hexdigest()[:32].encode(); open(p,"wb").write(d)' "$B/libmain.dbg.so"   # the build's id, as the TV's (tools/elfstrip.py): the shared logs name it
@@ -132,7 +138,7 @@ if i>=0: d[i+10:i+42]=hashlib.sha256(bytes(d)).hexdigest()[:32].encode(); open(p
   if [ -n "$BID" ]; then mkdir -p "$ROOT/dist/dbg/builds-$ABI"; cp "$B/libmain.dbg.so" "$ROOT/dist/dbg/builds-$ABI/$BID.so"; ls -t "$ROOT"/dist/dbg/builds-$ABI/*.so | tail -n +41 | xargs rm -f; fi
   ls -l "$B/libmain.so" | awk '{printf "%s  %.1f MB\n", $NF, $5/1048576}'; exit 0
 elif [ "$TARGET" = mac ]; then
-  $CXX $OPT -o "$B/stremioorigin" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS
+  $CXX $OPT -o "$B/stremioorigin" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" "$B/tp/libqjs.a" $LIBS
 else
   $CXX $OPT -Wl,--gc-sections -Wl,-T,"$ROOT/tools/webos-relocs.ld" -o "$B/stremioorigin.dbg" "${OBJS[@]}" "$B/tp/libass.a" "$B/tp/libtp.a" $LIBS   # symbols kept: crash addresses resolve against it
   python3 "$ROOT/tools/relocs-check.py" "$B/stremioorigin.dbg"   # (webOS 3 starts it only with them together)
