@@ -9,6 +9,7 @@
 #include "core/i18n.h"
 #include "core/best.h"
 #include "core/stremio.h"
+#include "core/textnorm.h"
 #include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +77,7 @@ int catorg_apply(CatalogDef *d, int n, char area) {
   memcpy(d, tmp, sizeof *tmp * (size_t)m); free(tmp); return m; }
 
 /* ---- the streams' filter ---- */
-static void low(const char *in, char *out, size_t cap) { size_t o = 0; for (; *in && o + 1 < cap; in++) out[o++] = (char)tolower((unsigned char)*in); out[o] = 0; }
+static void low(const char *in, char *out, size_t cap) { sb_plain_lower(in, out, cap); } /* etapa-94: styled letters read as plain */
 static double gb_of(const Stream *s, const char *t) {
   if (s->size > 0) return s->size / 1073741824.0;
   for (const char *p = t; *p; p++) if (isdigit((unsigned char)*p)) { char *e; double v = strtod(p, &e); while (*e == ' ') e++; if (!strncmp(e, "gb", 2)) return v; if (!strncmp(e, "mb", 2)) return v / 1024; p = e - 1 > p ? e - 1 : p; }

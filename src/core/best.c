@@ -5,6 +5,7 @@
    source, size (with the running time: its bitrate), seeds. Debrid files are taken at the best quality the
    TV and the line carry, torrents need live peers. The scoring is the web app's, number for number. */
 #include "core/best.h"
+#include "core/textnorm.h"
 #include "core/i18n.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,7 @@ static int is_dig(unsigned char c) { return c >= '0' && c <= '9'; }
 static int word_at(const char *s, const char *p, size_t n, int before, int after) { return (!before || p == s || !wch((unsigned char)p[-1])) && (!after || !wch((unsigned char)p[n])); }
 static int find_w(const char *s, const char *w, int before, int after) { size_t n = strlen(w); for (const char *p = s; (p = strstr(p, w)); p++) if (word_at(s, p, n, before, after)) return 1; return 0; }
 static int has_word(const char *s, const char *w) { return find_w(s, w, 1, 1); }
-static void lower(const char *s, char *out, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; i++) { unsigned char c = (unsigned char)s[i]; out[i] = (char)(c >= 'A' && c <= 'Z' ? c + 32 : c); } out[i] = 0; }
+static void lower(const char *s, char *out, size_t cap) { sb_plain_lower(s, out, cap); } /* etapa-94: styled letters read as plain */
 static void blank(char *s, const char *set) { for (; *s; s++) if (strchr(set, *s)) *s = ' '; }
 /* after p: an optional space, then an optional dash (the web's " ?-?") */
 static const char *opt_sp_dash(const char *p) { if (*p == ' ') p++; if (*p == '-') p++; return p; }

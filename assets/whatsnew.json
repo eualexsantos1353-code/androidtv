@@ -1,6 +1,26 @@
 {
- "version": "93",
+ "version": "94",
  "items": [
+  {
+   "icon": "play",
+   "title": "Próximo episódio sem travar",
+   "text": "A busca antecipada das fontes voltou a funcionar: pode religar em Assistir > Reprodução."
+  },
+  {
+   "icon": "play",
+   "title": "Som em sincronia ao trocar o áudio",
+   "text": "Trocou de 5.1 para estéreo (ou o contrário)? O vídeo se ajusta no mesmo segundo."
+  },
+  {
+   "icon": "lib_sort",
+   "title": "Fontes com letras estilizadas",
+   "text": "Nomes como 𝟒𝐊 ou 𝐃𝐮𝐛𝐥𝐚𝐝𝐨 agora contam no filtro e nos selos."
+  },
+  {
+   "icon": "lib_sort",
+   "title": "Mais rápido",
+   "text": "Pedidos iguais feitos ao mesmo tempo viram uma busca só."
+  },
   {
    "icon": "play",
    "title": "AniList",
@@ -10,26 +30,6 @@
    "icon": "play",
    "title": "Próximo episódio na hora",
    "text": "As fontes do próximo são buscadas antes do fim; em pacotes de temporada, vem do mesmo torrent."
-  },
-  {
-   "icon": "play",
-   "title": "Fonte que trava? Pula sozinho",
-   "text": "Se a TV não toca o formato, tenta a próxima fonte do mesmo ponto."
-  },
-  {
-   "icon": "play",
-   "title": "Voltar duas vezes",
-   "text": "No player, o primeiro Voltar só avisa (desligue em Reprodução)."
-  },
-  {
-   "icon": "lib_sort",
-   "title": "Selos nas fontes",
-   "text": "4K, DV, HEVC, Blu-ray, REMUX e o serviço (Netflix, Prime...) em cada fonte."
-  },
-  {
-   "icon": "lib_sort",
-   "title": "Card que se desfaz",
-   "text": "Terminou um título? O card do Continuar assistindo se desfaz em partículas."
   }
  ],
  "support": {

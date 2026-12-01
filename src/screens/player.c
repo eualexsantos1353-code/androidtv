@@ -1,5 +1,6 @@
 #include "core/multi.h"
 #include "screens/player.h"
+#include "core/textnorm.h"
 #include "core/traktwatch.h"
 #include "screens/board.h"
 #include "core/scrobble.h"
@@ -60,7 +61,7 @@
 #include "ui/asssubs.h"
 
 /* ---- the stream's text, read for the info chips: resolution, HDR, audio ---- */
-static void lower(const char *s, char *out, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; i++) out[i] = (char)tolower((unsigned char)s[i]); out[i] = 0; }
+static void lower(const char *s, char *out, size_t cap) { sb_plain_lower(s, out, cap); } /* etapa-94 */
 static int has_word(const char *s, const char *w) { const char *p = s; size_t n = strlen(w); while ((p = strstr(p, w))) { int a = p == s || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; p += n; } return 0; }
 static const char *res_of(const char *label) {
   char s[640]; lower(label, s, sizeof s);
@@ -451,7 +452,8 @@ static void try_resume(void) {
 
 #include "screens/player_subs.inc" /* etapa-89: the subtitles, a show's own picks, auto-sync */
 /* ---- audio ---- */
-static void set_audio(int i) { P.curAud = i; video_select_audio(i); P.infoKey[0] = 0; }
+static double audResyncAt; /* etapa-94: a moment after another audio track, the same second sought again: the new track lands in step (5.1 to stereo and back) */
+static void set_audio(int i) { int was = P.curAud; P.curAud = i; video_select_audio(i); P.infoKey[0] = 0; if (was != i && P.live && video_time() > 8 && !live_title() && !P.isTrailer && strcmp(store_get("audioResync", "true"), "false")) audResyncAt = now_() + 0.6; }
 /* ---- sound this TV can't decode: DTS where it was seen failing (or not yet seen playing), TrueHD always (passed
    through to a receiver only), and any codec the TV refused on this stream (error 200: the picture plays on) ---- */
 static int aud_kind(const char *codec) { /* 1 DTS, 2 TrueHD, 0 another; the TV's names ("dts") and Matroska's ("A_DTS") alike */
@@ -981,6 +983,14 @@ static int cached_flag(const char *label) { char s[700]; lower(label, s, sizeof 
   for (const char *p = s; (p = strchr(p, '[')); p++) { int n = 0; while (p[1 + n] >= 'a' && p[1 + n] <= 'z') n++; if (n >= 2 && n <= 3 && p[1 + n] == '+' && p[2 + n] == ']') return 1; } return 0; }
 static void info_hash(const char *u, char *out) { out[0] = 0; const char *p = NULL; if (!strncmp(u, "p2p://", 6)) p = u + 6; else if ((p = strstr(u, "ih="))) p += 3; else if ((p = strstr(u, "/torrents/"))) p += 10;
   if (!p) return; int n = 0; while (n < 40 && isxdigit((unsigned char)p[n])) n++; if (n == 40) { for (int i = 0; i < 40; i++) out[i] = (char)tolower((unsigned char)p[i]); out[40] = 0; } }
+/* etapa-94: a release's name without its episode tag (S01E05, S01.E05, S01 E05, 1x05): two episodes of the same release read alike */
+static void rel_stem(const char *in, char *out, size_t cap) {
+  char l[700]; sb_plain_lower(in, l, sizeof l); size_t o = 0;
+  for (const char *p = l; *p && o + 1 < cap; ) {
+    const char *q = p; if (*q == 's' && isdigit((unsigned char)q[1])) { q++; while (isdigit((unsigned char)*q)) q++; if (*q == '.' || *q == ' ' || *q == '_' || *q == '-') q++; if (*q == 'e' && isdigit((unsigned char)q[1])) { q++; while (isdigit((unsigned char)*q)) q++; out[o++] = '#'; p = q; continue; } }
+    q = p; if (isdigit((unsigned char)*q) && (p == l || !isalnum((unsigned char)p[-1]))) { while (isdigit((unsigned char)*q)) q++; if (*q == 'x' && isdigit((unsigned char)q[1])) { q++; while (isdigit((unsigned char)*q)) q++; if (!isalnum((unsigned char)*q)) { out[o++] = '#'; p = q; continue; } } }
+    if (isalnum((unsigned char)*p) || *p == '#') out[o++] = *p; p++; }
+  out[o] = 0; }
 static int likeness(const Stream *s) {
   char b[700]; sb_stream_info(s, b, sizeof b); const char *a = P.nx.info; int sc = 0;
   if (P.nx.addon[0] && !strcmp(s->addon, P.nx.addon)) sc += 20;
@@ -993,6 +1003,7 @@ static int likeness(const Stream *s) {
   int c1 = cached_flag(a), c2 = cached_flag(b); if (c1 == c2) sc += c1 ? 15 : 5;
   int p1 = !strncmp(P.nx.url, "p2p://", 6), p2 = !strncmp(s->url, "p2p://", 6); sc += p1 == p2 ? 15 : -15;
   char x1[48], x2[48]; info_hash(P.nx.url, x1); info_hash(s->url, x2); if (*x1 && !strcmp(x1, x2)) sc += 60; /* the same season pack: the next file of the very same torrent */
+  { char t1[700], t2[700]; rel_stem(a, t1, sizeof t1); rel_stem(b, t2, sizeof t2); if (strlen(t1) > 12 && strchr(t1, '#') && !strcmp(t1, t2)) sc += 40; } /* etapa-94: the same release, the episode tag aside */
   return sc;
 }
 static unsigned nxTok;
@@ -1034,11 +1045,14 @@ static void nx_part(StreamGroup *g, int gi, void *ud) {
   free(g->items);
 }
 /* etapa-93: the next episode's streams asked ~40 s before the end (or at the credits), kept: when it comes, the choice is made at once */
-static struct { char vid[SB_VID]; Stream *it; int n, cap, done; unsigned tok; } PL;
+static struct { char vid[SB_VID]; Stream *it; int n, cap, done; unsigned tok, adopt; } PL; /* adopt: the next episode came while it was still asking: its answers go on to that choice too (etapa-94) */
+static void nx_part(StreamGroup *g, int gi, void *ud); static void nx_done(int total, void *ud);
 static void pl_part(StreamGroup *g, int gi, void *ud) { (void)gi;
+  if ((unsigned)(uintptr_t)ud == PL.tok && PL.adopt && PL.adopt == P.nx.tok && !P.nx.done && g->n > 0) { StreamGroup c = *g; c.items = malloc((size_t)g->n * sizeof(Stream)); if (c.items) { memcpy(c.items, g->items, (size_t)g->n * sizeof(Stream)); nx_part(&c, 0, (void *)(uintptr_t)PL.adopt); } }
   if ((unsigned)(uintptr_t)ud == PL.tok) for (int i = 0; i < g->n; i++) { if (!g->items[i].url[0]) continue; if (PL.n == PL.cap) { int nc = PL.cap ? PL.cap * 2 : 64; if (nc > 400) break; Stream *t = realloc(PL.it, (size_t)nc * sizeof *t); if (!t) break; PL.it = t; PL.cap = nc; } PL.it[PL.n++] = g->items[i]; }
   free(g->items); }
-static void pl_done(int total, void *ud) { (void)total; if ((unsigned)(uintptr_t)ud == PL.tok) { PL.done = 1; fprintf(stderr, "[player] next episode's streams ready ahead (%d)\n", PL.n); } }
+static void pl_done(int total, void *ud) { (void)total; if ((unsigned)(uintptr_t)ud == PL.tok) { PL.done = 1; fprintf(stderr, "[player] next episode's streams ready ahead (%d)\n", PL.n);
+    if (PL.adopt && PL.adopt == P.nx.tok && !P.nx.done) { unsigned a = PL.adopt; PL.adopt = 0; nx_done(PL.n, (void *)(uintptr_t)a); } } }
 static void pl_tick(void) {
   if (!P.open || !P.live || P.isTrailer || !P.next.has || !P.next.vid[0] || live_title() || !strcmp(PL.vid, P.next.vid) || !strcmp(store_get("preloadNext", "true"), "false")) return;
   double d = dur(), t = video_time(); if (d < 300 || t < d - 40) return;
@@ -1052,8 +1066,10 @@ static void next_auto(void) {
   prepare(nv, 0, 0);
   snprintf(P.nx.vid, sizeof P.nx.vid, "%s", nv); snprintf(P.nx.info, sizeof P.nx.info, "%s", info); snprintf(P.nx.binge, sizeof P.nx.binge, "%s", binge); snprintf(P.nx.url, sizeof P.nx.url, "%s", url); snprintf(P.nx.addon, sizeof P.nx.addon, "%s", addon);
   set_status(T("Finding the closest source\xe2\x80\xa6")); P.nx.tok = ++nxTok; if (!P.nx.tok) P.nx.tok = ++nxTok; P.nx.until = now_() + 15;
-  if (!strcmp(PL.vid, nv) && PL.done && PL.n > 0) { /* etapa-93: asked ahead: chosen now */
-    StreamGroup g; memset(&g, 0, sizeof g); g.items = malloc((size_t)PL.n * sizeof(Stream)); if (g.items) { memcpy(g.items, PL.it, (size_t)PL.n * sizeof(Stream)); g.n = PL.n; fprintf(stderr, "[player] next episode: from the streams asked ahead\n"); nx_part(&g, 0, (void *)(uintptr_t)P.nx.tok); if (!P.nx.done) nx_finish(); return; } }
+  if (!strcmp(PL.vid, nv)) { /* etapa-93/94: asked ahead: what came is chosen from now; still asking: the same request goes on for it (a second one would wait behind the first: the addons' three slow lanes) */
+    if (PL.n > 0) { StreamGroup g; memset(&g, 0, sizeof g); g.items = malloc((size_t)PL.n * sizeof(Stream)); if (g.items) { memcpy(g.items, PL.it, (size_t)PL.n * sizeof(Stream)); g.n = PL.n; nx_part(&g, 0, (void *)(uintptr_t)P.nx.tok); } }
+    fprintf(stderr, "[player] next episode: the streams asked ahead (%d, %s)\n", PL.n, PL.done ? "all in" : "still coming");
+    if (!P.nx.done) { if (PL.done) nx_finish(); else PL.adopt = P.nx.tok; } return; }
   sb_streams(P.type, nv, nx_part, nx_done, (void *)(uintptr_t)P.nx.tok);
 }
 static void go_next(void) {
@@ -1986,6 +2002,7 @@ void player_tick(float dt) {
   if (live_title() && !P.isTrailer && P.started && !P.live && !P.failed && P.vidAt && !video_live() && now_() - P.vidAt > 12) { P.vidAt = 0; fail(T("This channel isn't broadcasting right now")); }
   if (P.nx.tok && !P.nx.done && now_() >= P.nx.until) nx_finish();
   pl_tick();
+  if (audResyncAt > 0 && now_() >= audResyncAt) { audResyncAt = 0; if (P.live && P.seekT < 0) { fprintf(stderr, "[player] audio track changed: the same moment again, in step\n"); video_seek(video_time()); } }
   if (autoNextAt > 0 && now_() >= autoNextAt) { autoNextAt = 0; if (P.failed && P.canNext) { toast(T("The TV can't play this format: trying the next stream"), 2500, NULL); try_next(); } } /* etapa-93 */
   if (P.metaRetryAt && now_() >= P.metaRetryAt) { P.metaRetryAt = 0; if (!P.next.has || !P.videos) ask_meta(); }
   if (P.extRetryAt && now_() >= P.extRetryAt) { P.extRetryAt = 0; load_ext_subs(P.extTry + 1); }

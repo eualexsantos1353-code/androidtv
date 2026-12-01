@@ -2,6 +2,7 @@
    glass, a sentence-case heading, calm rows and the gliding accent highlight under the focus. */
 #include <ctype.h>
 #include "core/store.h"
+#include "core/textnorm.h"
 #include "screens/livehub.h"
 #include "screens/player.h"
 #include "screens/streams.h"
@@ -218,7 +219,7 @@ static float head_h(void) { return 26 + text_line_height(24) + 10; }
 /* etapa-93: a stream's marks, read from its own words: resolution, the picture, the codec, the source, the service */
 static int has_tok(const char *l, const char *w) { size_t n = strlen(w); for (const char *p = l; (p = strstr(p, w)); p++) { int a = p == l || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; } return 0; }
 static int badges_of(const Stream *s, const char **out, int max) {
-  char l[1400]; snprintf(l, sizeof l, "%s %s %s", s->name, s->title, s->filename); for (char *c = l; *c; c++) *c = (char)tolower((unsigned char)*c); int n = 0;
+  char raw[1400], l[1400]; snprintf(raw, sizeof raw, "%s %s %s", s->name, s->title, s->filename); sb_plain_lower(raw, l, sizeof l); int n = 0; /* etapa-94: 𝟒𝐊 reads as 4k */
   #define BG(w) do { if (n < max) out[n++] = w; } while (0)
   if (strstr(l, "2160p") || has_tok(l, "4k") || has_tok(l, "uhd")) BG("4K"); else if (strstr(l, "1080p")) BG("1080p"); else if (strstr(l, "720p")) BG("720p");
   if (has_tok(l, "dv") || strstr(l, "dovi") || strstr(l, "dolby vision")) BG("DV"); else if (strstr(l, "hdr10+")) BG("HDR10+"); else if (strstr(l, "hdr")) BG("HDR");

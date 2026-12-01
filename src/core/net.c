@@ -69,6 +69,8 @@ typedef struct Req {
   int status; unsigned char *body; size_t len, cap; int cancelled, done;
   int size; double total;  /* net_size: only the headers are read */
   int file;                /* net_file: url is a local path */
+  int cbOff;               /* etapa-94: its own asker cancelled, others still wait on it: the transfer goes on, its callback is skipped */
+  struct Fol { unsigned id; NetCb cb; void *ud; int cancelled; struct Fol *next; } *fol; /* etapa-94: the same GET asked again while this one runs: answered with it */
   struct Req *next;
 } Req;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -304,7 +306,16 @@ static void push_req(Req *r) { /* under mu */
 unsigned net_get_first(const char *url, NetCb cb, void *ud) {
   Req *r = calloc(1, sizeof *r); r->url = strdup(url); r->cb = cb; r->ud = ud;
   pthread_mutex_lock(&mu); r->id = nextId++; r->next = queue; queue = r; if (!queueTail) queueTail = r; npending++; pthread_cond_signal(&cv); pthread_mutex_unlock(&mu); return r->id; }
+/* etapa-94: an identical plain GET already queued or on its way: one more asker of it, no second transfer (under mu) */
+static Req *same_get(const char *url, const char *hdr, long timeoutMs) {
+  Req *lists[2] = { queue, slowQ };
+  for (int l = 0; l < 2; l++) for (Req *r = lists[l]; r; r = r->next) if (!r->cancelled && !r->post && !r->method && !r->size && !r->file && !strcmp(r->url, url) && ((!r->hdr && !hdr) || (r->hdr && hdr && !strcmp(r->hdr, hdr))) && r->timeoutMs >= timeoutMs) return r;
+  for (int i = 0; i < WORKERS; i++) { Req *r = inflight[i]; if (r && !r->cancelled && !r->post && !r->method && !r->size && !r->file && !strcmp(r->url, url) && ((!r->hdr && !hdr) || (r->hdr && hdr && !strcmp(r->hdr, hdr))) && r->timeoutMs >= timeoutMs) return r; }
+  return NULL; }
 static unsigned enqueue_x(const char *url, const char *hdr, const char *post, const char *ctype, long timeoutMs, int size, NetCb cb, void *ud) {
+  if (!post && !size && strncmp(url, "file:", 5)) { pthread_mutex_lock(&mu); Req *o = same_get(url, hdr, timeoutMs);
+    if (o) { struct Fol *f = calloc(1, sizeof *f); if (f) { f->id = nextId++; f->cb = cb; f->ud = ud; f->next = o->fol; o->fol = f; unsigned id = f->id; pthread_mutex_unlock(&mu); return id; } }
+    pthread_mutex_unlock(&mu); }
   Req *r = calloc(1, sizeof *r); r->url = strdup(url); r->hdr = hdr ? strdup(hdr) : NULL; r->post = post ? strdup(post) : NULL; r->ctype = ctype ? strdup(ctype) : NULL; r->cb = cb; r->ud = ud; r->timeoutMs = timeoutMs; r->size = size;
   pthread_mutex_lock(&mu);
   r->id = nextId++; push_req(r); npending++;
@@ -330,8 +341,13 @@ unsigned net_send(const char *method, const char *url, const char *headers, cons
   pthread_mutex_unlock(&mu);
   return r->id;
 }
+static void cancel_in(Req *r, unsigned id) { /* under mu: the request itself, or one of its later askers */
+  for (struct Fol *f = r->fol; f; f = f->next) if (f->id == id) f->cancelled = 1;
+  if (r->id != id) return; int live = 0; for (struct Fol *f = r->fol; f; f = f->next) live |= !f->cancelled;
+  if (live) r->cbOff = 1; else r->cancelled = 1; }
 void net_cancel(unsigned id) {
   pthread_mutex_lock(&mu);
+  { Req *lists[4] = { queue, slowQ, finished, NULL }; for (int l = 0; l < 3; l++) for (Req *r = lists[l]; r; r = r->next) if (r->fol || r->cbOff) cancel_in(r, id); for (int i = 0; i < WORKERS; i++) if (inflight[i] && inflight[i]->fol) cancel_in(inflight[i], id); }
   for (Req *r = queue; r; r = r->next) if (r->id == id) r->cancelled = 1;
   for (Req *r = slowQ; r; r = r->next) if (r->id == id) r->cancelled = 1;
   for (Req *r = fqueue; r; r = r->next) if (r->id == id) r->cancelled = 1;
@@ -366,7 +382,9 @@ void net_pump(void) {
     Req *r = rev; rev = r->next;
     curBody = r->body; curJson = r->json; r->json = NULL;
     { static int slowLog = -1; if (slowLog < 0) slowLog = getenv("SB_SLOWLOG") != NULL; Uint32 tc0 = slowLog ? SDL_GetTicks() : 0;
-      if (r->cb) { if (r->cancelled) r->cb(-1, NULL, 0, r->ud); else r->cb(r->status, r->body ? r->body : (const unsigned char *)"", r->len, r->ud); }
+      if (r->cb && !r->cbOff) { if (r->cancelled) r->cb(-1, NULL, 0, r->ud); else r->cb(r->status, r->body ? r->body : (const unsigned char *)"", r->len, r->ud); }
+      { struct Fol *f = r->fol; r->fol = NULL; /* etapa-94: the same answer to each later asker (each parses its own tree) */
+        while (f) { struct Fol *n = f->next; if (f->cb && !f->cancelled) { curBody = NULL; if (r->cancelled) f->cb(-1, NULL, 0, f->ud); else f->cb(r->status, r->body ? r->body : (const unsigned char *)"", r->len, f->ud); } free(f); f = n; } }
       if (slowLog && SDL_GetTicks() - tc0 > 6) fprintf(stderr, "[netcb] %u ms for %.120s (%zu bytes)\n", SDL_GetTicks() - tc0, r->url, r->len); } /* development: which answers cost a frame */
     if (curJson) net_json_free(curJson); curJson = NULL; curBody = NULL; /* the callback did not want the tree */
     pthread_mutex_lock(&mu); npending--; pthread_mutex_unlock(&mu);
