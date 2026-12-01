@@ -106,8 +106,12 @@ int sfilter_pass(const Stream *s) {
   return 1; }
 /* etapa-96: how surely a stream carries a Brazilian Portuguese track, from its own words: 2 sure (dublado, dual, PT-BR,
    nacional, the flag), 1 maybe (multi), 0 not said */
-int sb_stream_dub_score(const Stream *s) {
-  char all[1400], t[1400]; snprintf(all, sizeof all, "%s %s %s", s->name, s->title, s->filename); low(all, t, sizeof t);
-  if (strstr(t, "dublad") || strstr(t, "dual") || strstr(t, "pt-br") || strstr(t, "ptbr") || strstr(t, "pt br") || strstr(t, "portugu") || strstr(t, "nacional") || strstr(t, "\xf0\x9f\x87\xa7\xf0\x9f\x87\xb7")) return 2;
+static int has_word_low(const char *l, const char *w) { size_t n = strlen(w); for (const char *p = l; (p = strstr(p, w)); p++) { int a = p == l || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; } return 0; }
+int sb_stream_dub_score(const Stream *s) { /* etapa-97: the addon's own name counts ("… (ptbr)"), and "no PT-BR version" is not a dub */
+  char all[1600], t[1600]; snprintf(all, sizeof all, "%s %s %s %s", s->addon, s->name, s->title, s->filename); low(all, t, sizeof t);
+  if (strstr(t, "sem vers") || strstr(t, "sem dub") || strstr(t, "sem audio") || strstr(t, "sem \xc3\xa1udio") || strstr(t, "no pt-br") || strstr(t, "not dubbed")) return 0;
+  int dual = strstr(t, "dual") != NULL;
+  if (!dual && (strstr(t, "legendado") || has_word_low(t, "leg"))) return 0;
+  if (strstr(t, "dublad") || dual || strstr(t, "pt-br") || strstr(t, "ptbr") || strstr(t, "pt br") || strstr(t, "portugu") || strstr(t, "nacional") || strstr(t, "\xf0\x9f\x87\xa7\xf0\x9f\x87\xb7")) return 2;
   if (strstr(t, "multi")) return 1;
   return 0; }

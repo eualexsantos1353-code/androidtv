@@ -255,7 +255,7 @@ public final class VideoPlane {
        Both files are read together (MergingMediaSource); the picture is taken from the first, the sound from the second.
        Their lengths are compared as soon as both are known: more than 3 s apart (another cut, a PAL speed-up) and the
        dubbed file plays alone from that moment, as the two would drift apart */
-    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (lengths differ), 3 joined but no sound found in the dubbed file */
+    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (lengths differ), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
     private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
     public static int dubState() { return dubState; }
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
@@ -315,6 +315,12 @@ public final class VideoPlane {
                 if (startMs > 0) player.setMediaSource(ms, startMs); else player.setMediaSource(ms);
                 player.setPlayWhenReady(true); player.prepare(); cues(java.util.Collections.emptyList());
                 MainActivity.log("[dub] joining a picture and a dubbed sound");
+                /* etapa-97: no picture in 20 s: the join is dropped, the first stream alone from the same moment */
+                final int g = dubGen; final String picUrl = pa[0]; final long from = startMs;
+                ui.postDelayed(() -> { if (g != dubGen || !dubMode || firstFrame == 1 || player == null) return;
+                    dubMode = false; dubState = 4; changed = 1; MainActivity.log("[dub] no picture after 20 s: the first stream alone");
+                    MediaSource one = new AudioDelay.Source(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(picUrl))));
+                    if (from > 0) player.setMediaSource(one, from); else player.setMediaSource(one); player.prepare(); player.setPlayWhenReady(wantPlay); }, 20000);
                 return;
             }
             if (url.indexOf('\n') > 0) { /* "picture\naudio": YouTube's two files, played together */

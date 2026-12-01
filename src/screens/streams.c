@@ -6,6 +6,7 @@
 #include "screens/livehub.h"
 #include "screens/player.h"
 #include "core/organize.h"
+void toast(const char *msg, int ms, const char *key);
 #include "screens/streams.h"
 #include <SDL2/SDL.h>
 #include "screens/sheet.h"
@@ -149,7 +150,8 @@ static const Stream *dub_partner(const Stream *v) {
       int sc = d * 10 + res_rank(c) + (!strcmp(c->addon, v->addon) ? 1 : 0); if (sc > bs) { bs = sc; b = c; } } }
   return b; }
 static int dubAuto(void) { return !strcmp(store_get("dubAuto", "false"), "true"); }
-static void play_dub(int i) { const Stream *s = S.items[i], *d = dub_partner(s); if (!d) { nudge_start(&S.nudge, K_RIGHT); return; } fpill_press(&S.pill); sound_play(SND_PLAY);
+static void play_dub(int i) { const Stream *s = S.items[i], *d = dub_partner(s); int pt = !strncmp(i18n_lang(), "pt", 2);
+  if (!d) { nudge_start(&S.nudge, K_RIGHT); toast(sb_stream_dub_score(s) ? (pt ? "Esta fonte j\xc3\xa1 \xc3\xa9 dublada" : "This stream is already dubbed") : (pt ? "Nenhuma fonte dublada (link direto) nesta lista para juntar" : "No dubbed direct-link stream in this list to join"), 2500, NULL); return; } fpill_press(&S.pill); sound_play(SND_PLAY);
   char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] %s + the sound of %s\n", s->addon, dn); player_dub_next(s, d); app_play(s, S.type, S.id, S.vid, 0); }
 static void play(int i) { const Stream *s = S.items[i]; fpill_press(&S.pill);
   if (dubAuto() && !overP) { const Stream *d = dub_partner(s); if (d) player_dub_next(s, d); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
@@ -407,7 +409,7 @@ static void draw(void) {
           text_draw(bb[q], bx + w / 2, by + 15 - text_line_height(18) / 2, 18, 700, hi && f ? RGB(0x15, 0x13, 0x1c) : f ? ACC_FG : WHITE_A(235), 0, 0, ALIGN_CENTER); if (rtl) bx += w + 8; else bx -= 8; } } }
     int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
     if (ds[0]) text_draw_wrapped(ds, rtl ? lx - 24 + nx : x0 + 24 + nx, ty + (DS_LH - text_line_height(DS_PX)) / 2, LW - 48, DS_MAX, DS_PX, 400, f ? ACC_FG : WHITE_A(204), 0, al, DS_LH);
-    if (S.kind[i] == R_PLAIN && f && !overP) { float ha = (float)((now - S.restAt - 1.2) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* etapa-96: resting on a row with no dub: Right joins one */
+    if (S.kind[i] == R_PLAIN && f && !overP) { float ha = (float)((now - S.restAt - 0.6) / 0.3); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* etapa-96: resting on a row with no dub: Right joins one */
       static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = dub_partner(dq) != NULL; }
       if (ha > 0 && dqHas) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + ih - 24 + ny, K_RIGHT, !strncmp(i18n_lang(), "pt", 2) ? "+ \xc3\x81udio dublado" : "+ Dubbed sound", col_alpha(ACC_FG, 0.85f * ha), !rtl); }
     if (S.kind[i] != R_PLAIN && f) { float ha = (float)((now - S.restAt - 3) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* resting on it 3 s: how to see all of it, faint */

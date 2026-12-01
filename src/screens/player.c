@@ -1553,6 +1553,7 @@ static void dub_tick(void) {
   int st = video_dub_state(); if (st == DUB.seen) return; DUB.seen = st; int pt = !strncmp(i18n_lang(), "pt", 2);
   if (st == 1 && !DUB.said) { DUB.said = 1; toast(pt ? "Imagem desta fonte + \xc3\xa1udio dublado de outra. Se a voz n\xc3\xa3o bater, ajuste em Atraso do \xc3\xa1udio" : "This stream's picture with another one's dubbed sound. If the voices are off, use Audio delay", 5000, NULL); }
   else if (st == 2) toast(pt ? "As duas vers\xc3\xb5" "es t\xc3\xaam dura\xc3\xa7\xc3\xb5" "es diferentes: tocando s\xc3\xb3 a dublada" : "The two versions differ in length: playing the dubbed one alone", 5000, NULL);
+  else if (st == 4) toast(pt ? "A jun\xc3\xa7\xc3\xa3o n\xc3\xa3o carregou: tocando s\xc3\xb3 a fonte escolhida" : "The join didn't load: playing the chosen stream alone", 5000, NULL);
   else if (st == 3) toast(pt ? "A fonte dublada n\xc3\xa3o tem um \xc3\xa1udio que a TV toque: fica o original" : "The dubbed stream has no sound this TV plays: the original stays", 5000, NULL); }
 /* a preview playing in its box, picked: the player takes that very playback (nothing loaded again, no art), and the
    picture grows from the box to the screen while the page fades off around it */
