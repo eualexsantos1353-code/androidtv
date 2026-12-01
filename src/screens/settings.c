@@ -93,7 +93,7 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "F
 #define MAXROWS 48
 static Setting profS[2], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
 static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[4], lookS[14], langS[44], langOpt, keyS[20], extS[90], traktS[6], addonS[40], acctS[1], supS[10];
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[5], lookS[14], langS[44], langOpt, keyS[20], extS[90], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -349,6 +349,7 @@ static void build(void) {
   set_s(&audS[2], "uiSound", "Interface sounds", "A soft click as you move between titles", OO, 2, "true");
   { int v = atoi(store_get("uiSoundVol", "10")); if (v > 40) store_set("uiSoundVol", "40"); else if (v % 5 || v < 5) { char b[8]; snprintf(b, sizeof b, "%d", v < 5 ? 5 : (v + 2) / 5 * 5); store_set("uiSoundVol", b); } } /* (a level from before, or a phone's: the nearest one here, 40 at most) */
   set_s(&audS[3], "uiSoundVol", "Interface sound level", "Of the TV\xe2\x80\x99s volume", UIVOL, 8, "10");
+  set_s(&audS[4], "dubAuto", "Dubbed sound automatically", "A stream with no Portuguese audio takes it from a dubbed stream of the same title (Right in the list does it once)", OO, 2, "false"); /* etapa-96 */
   set_s(&lookS[0], "accent", "Accent colour", "Dynamic: the colours of the title you open", ACCENT_OPTS, 20, "logo"); /* first, right under its picture */
   set_s(&lookS[2], "clockFormat", "Clock", "24-hour or 12-hour time, everywhere the app shows it", CLOCKO, 2, "24");
   if (!strcmp(store_get("uiRes", "full"), "auto")) store_set("uiRes", "full");
@@ -379,7 +380,7 @@ static void build(void) {
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "Watch", "Seek bar", "set_seek", "Seek step, chapters, previews", NULL, seekS, 4, 0 },
     { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 15, 0 },
-    { "Watch", "Audio", "set_aud", "Default audio language, DTS, interface sounds", NULL, audS, 4, 0 },
+    { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 5, 0 },
     { "Watch", "Filter streams", "set_sf", "Only 4K, only dubbed, no cinema copies", NULL, sfS, nsf, 0 },
     { "Screens", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 12, 0 },
     { "Screens", "Language", "set_lang", "The language of the app", NULL, langS, nl, 0 },

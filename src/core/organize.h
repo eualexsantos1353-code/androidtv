@@ -22,6 +22,7 @@ void prof_avatar_draw(int av, float cx, float cy, float r, const char *name, flo
 void catorg_key(const CatalogDef *d, char area, char *out, size_t cap);
 int  catorg_apply(CatalogDef *d, int n, char area); /* the ones on top first, then the others, hidden ones left out: the new count */
 int  sfilter_pass(const Stream *s);
+int  sb_stream_dub_score(const Stream *s); /* etapa-96: 2 a Portuguese dub named, 1 maybe (multi), 0 none */
 int  sfilter_pass_k(const Stream *s, int anime); /* etapa-85: an anime title may have a quality of its own */
 int  sfilter_is_anime(const char *type, const char *vid);      /* Settings › Filter streams */
 int  sfilter_on(void);

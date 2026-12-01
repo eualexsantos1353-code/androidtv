@@ -5,6 +5,7 @@
 #include "core/textnorm.h"
 #include "screens/livehub.h"
 #include "screens/player.h"
+#include "core/organize.h"
 #include "screens/streams.h"
 #include <SDL2/SDL.h>
 #include "screens/sheet.h"
@@ -135,7 +136,23 @@ void streams_close(int instant) {
   if (instant) { S.closing = 0; tween_set(&S.op, 0); return; }
   S.closing = 1; app_occluder_drop(); tween_set(&S.out, S.op.v); tween_to(&S.out, 0, 0.18f, EASE_IN_OUT); tween_to(&S.x, 32, 0.2f, EASE_CSS_EASEOUT);
 }
+/* etapa-96: a dubbed stream of the same title to lend its sound to one that has none: http (never a torrent), with a
+   Portuguese track named, the smaller pictures first (its picture is read along, unused) */
+static int dub_http(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
+static int res_rank(const Stream *s) { char all[1400]; snprintf(all, sizeof all, "%s %s %s", s->name, s->title, s->filename); const char *r = best_res_of(all);
+  return !r ? 2 : !strcmp(r, "720p") ? 5 : !strcmp(r, "1080p") ? 4 : !strcmp(r, "4K") ? 1 : 3; }
+static const Stream *dub_partner(const Stream *v) {
+  if (!v || !dub_http(v) || sb_stream_dub_score(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return NULL;
+  const Stream *b = NULL; int bs = 0;
+  for (int g = 0; g < S.ng; g++) { if (S.groups[g].resume) continue; for (int i = 0; i < S.groups[g].n; i++) { const Stream *c = &S.groups[g].items[i];
+      if (c == v || !dub_http(c) || !strcmp(c->url, v->url)) continue; int d = sb_stream_dub_score(c); if (!d) continue;
+      int sc = d * 10 + res_rank(c) + (!strcmp(c->addon, v->addon) ? 1 : 0); if (sc > bs) { bs = sc; b = c; } } }
+  return b; }
+static int dubAuto(void) { return !strcmp(store_get("dubAuto", "false"), "true"); }
+static void play_dub(int i) { const Stream *s = S.items[i], *d = dub_partner(s); if (!d) { nudge_start(&S.nudge, K_RIGHT); return; } fpill_press(&S.pill); sound_play(SND_PLAY);
+  char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] %s + the sound of %s\n", s->addon, dn); player_dub_next(s, d); app_play(s, S.type, S.id, S.vid, 0); }
 static void play(int i) { const Stream *s = S.items[i]; fpill_press(&S.pill);
+  if (dubAuto() && !overP) { const Stream *d = dub_partner(s); if (d) player_dub_next(s, d); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
   if (overP && player_open()) { streams_close(0); hub_close(); player_zap_begin(); player_quiet_next(); } /* (over the picture: the switch fades through black as the channel keys do) */
   app_play(s, S.type, S.id, S.vid, 0); }
 /* the best pick's details: the row grows into a panel that hugs the stream's own words (every line as the addon wrote
@@ -190,7 +207,7 @@ static int key(int k) {
     return 1; }
   if (k == K_DOWN) { if (S.idx < S.n - 1) S.idx++; else nudge_start(&S.nudge, k); }
   else if (k == K_UP) { if (S.idx > 0) S.idx--; else if (S.nchips > 1) S.zone = 1; else if (is_ep_list()) { S.zone = 2; sound_focus(); } else nudge_start(&S.nudge, k); }
-  else if (k == K_RIGHT) nudge_start(&S.nudge, k);
+  else if (k == K_RIGHT) { if (S.idx < S.n && !overP) play_dub(S.idx); else nudge_start(&S.nudge, k); } /* etapa-96: this picture, a dubbed sound */
   else if (k == K_OK) { if (S.idx < S.n && S.kind[S.idx] != R_PLAIN) { S.holding = 1; S.swelled = 0; S.holdAt = app_now(); } /* a tap plays it, held: its details */
     else if (S.idx < S.n) play(S.idx); }
   else if (k == K_LEFT || k == K_BACK) streams_close(0);
@@ -390,6 +407,9 @@ static void draw(void) {
           text_draw(bb[q], bx + w / 2, by + 15 - text_line_height(18) / 2, 18, 700, hi && f ? RGB(0x15, 0x13, 0x1c) : f ? ACC_FG : WHITE_A(235), 0, 0, ALIGN_CENTER); if (rtl) bx += w + 8; else bx -= 8; } } }
     int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
     if (ds[0]) text_draw_wrapped(ds, rtl ? lx - 24 + nx : x0 + 24 + nx, ty + (DS_LH - text_line_height(DS_PX)) / 2, LW - 48, DS_MAX, DS_PX, 400, f ? ACC_FG : WHITE_A(204), 0, al, DS_LH);
+    if (S.kind[i] == R_PLAIN && f && !overP) { float ha = (float)((now - S.restAt - 1.2) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* etapa-96: resting on a row with no dub: Right joins one */
+      static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = dub_partner(dq) != NULL; }
+      if (ha > 0 && dqHas) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + ih - 24 + ny, K_RIGHT, !strncmp(i18n_lang(), "pt", 2) ? "+ \xc3\x81udio dublado" : "+ Dubbed sound", col_alpha(ACC_FG, 0.85f * ha), !rtl); }
     if (S.kind[i] != R_PLAIN && f) { float ha = (float)((now - S.restAt - 3) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* resting on it 3 s: how to see all of it, faint */
       if (S.holding || S.info) ha = 0;
       if (ha > 0) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + 18 + ny + NM_LH / 2, K_OK, T("Hold for details"), col_alpha(ACC_FG, 0.8f * ha), !rtl); /* the remote's OK, then what holding it does */

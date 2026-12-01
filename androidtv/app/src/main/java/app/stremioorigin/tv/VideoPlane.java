@@ -153,7 +153,7 @@ public final class VideoPlane {
                 MainActivity.log("[video] " + error); MainActivity.keepScreen(false); }
             @Override public void onRenderedFirstFrame() { firstFrame = 1; }
             @Override public void onVideoSizeChanged(VideoSize s) { vw = s.width; vh = s.height; applyPlace(); }
-            @Override public void onTracksChanged(Tracks t) { readTracks(t); }
+            @Override public void onTracksChanged(Tracks t) { if (dubMode && !dubPicked) dubPick(t); readTracks(t); }
             @Override public void onCues(CueGroup g) { cues(g.cues); }
             @Override public void onPositionDiscontinuity(Player.PositionInfo o, Player.PositionInfo n, int reason) { if (reason == Player.DISCONTINUITY_REASON_SEEK) seeking = 1; }
         });
@@ -186,7 +186,7 @@ public final class VideoPlane {
                 Format f = g.getTrackFormat(i);
                 if (g.getType() == C.TRACK_TYPE_AUDIO) {
                     audioGroups.add(g); audioIdx.add(i);
-                    al.append(na).append('\t').append(nz(f.language)).append('\t').append(audioName(f)).append('\t').append(codec(f)).append('\t').append(f.channelCount > 0 ? f.channelCount : 0).append('\t').append(g.isTrackSupported(i) ? 1 : 0).append('\n');   /* (last: this box plays it, decoded or passed through) */
+                    al.append(na).append('\t').append(nz(f.language)).append('\t').append(audioName(f) + (dubMode && g.getMediaTrackGroup().id != null && g.getMediaTrackGroup().id.startsWith("1:") ? " \u00b7 dublado" : "")).append('\t').append(codec(f)).append('\t').append(f.channelCount > 0 ? f.channelCount : 0).append('\t').append(g.isTrackSupported(i) ? 1 : 0).append('\n');   /* (last: this box plays it, decoded or passed through) */
                     if (g.isTrackSelected(i)) { cur = na; if (!g.isTrackSupported(i)) selUnsup = true; }
                     na++;
                 } else if (g.getType() == C.TRACK_TYPE_TEXT) {
@@ -251,6 +251,43 @@ public final class VideoPlane {
             player.setMediaSource(new MergingMediaSource(mf.createMediaSource(MediaItem.fromUri(Uri.parse(pa[0]))), mf.createMediaSource(MediaItem.fromUri(Uri.parse(pa[3])))), at); player.prepare(); player.setPlayWhenReady(wantPlay); return true;
         } catch (Exception x) { return false; }
     }
+    /* etapa-96: "dub:" + picture + "\n" + dubbed file: the sharp picture of one stream with the Portuguese sound of another.
+       Both files are read together (MergingMediaSource); the picture is taken from the first, the sound from the second.
+       Their lengths are compared as soon as both are known: more than 3 s apart (another cut, a PAL speed-up) and the
+       dubbed file plays alone from that moment, as the two would drift apart */
+    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (lengths differ), 3 joined but no sound found in the dubbed file */
+    private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
+    public static int dubState() { return dubState; }
+    @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+    static final class Probe extends androidx.media3.exoplayer.source.WrappingMediaSource {
+        volatile long durUs = C.TIME_UNSET; final int gen;
+        Probe(MediaSource m, int g) { super(m); gen = g; }
+        @Override protected void onChildSourceInfoRefreshed(androidx.media3.common.Timeline t) {
+            if (!t.isEmpty()) { androidx.media3.common.Timeline.Window w = t.getWindow(0, new androidx.media3.common.Timeline.Window()); if (!w.isLive()) durUs = w.durationUs; }
+            refreshSourceInfo(t); final int g = gen; ui.post(() -> dubCheck(g)); }
+    }
+    private static void dubCheck(int g) {
+        if (g != dubGen || !dubMode || dubChecked || player == null || dubPa == null || dubPb == null) return;
+        long a = dubPa.durUs, b = dubPb.durUs; if (a == C.TIME_UNSET || b == C.TIME_UNSET) return; /* (not both known yet, or a stream with no end) */
+        dubChecked = true; long diff = Math.abs(a - b) / 1000;
+        MainActivity.log("[dub] picture " + a / 1000000 + " s, dubbed " + b / 1000000 + " s (" + diff + " ms apart)");
+        if (diff <= 3000) return;
+        long at = player.getCurrentPosition(); dubMode = false; dubState = 2; changed = 1;
+        MainActivity.log("[dub] the two versions differ: the dubbed file alone, from " + at / 1000 + " s");
+        MediaSource one = new AudioDelay.Source(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB))));
+        player.setMediaSource(one, at); player.prepare(); player.setPlayWhenReady(wantPlay); }
+    /* the first time the joined tracks are known: the picture from the first file (its largest), the sound from the second (Portuguese first) */
+    private static void dubPick(Tracks t) {
+        Tracks.Group ba = null, bv = null; int ai = 0, vi = 0, as = -1, vs = -1;
+        for (Tracks.Group g : t.getGroups()) { String id = g.getMediaTrackGroup().id; if (id == null) continue;
+            for (int i = 0; i < g.length; i++) { if (!g.isTrackSupported(i)) continue; Format f = g.getTrackFormat(i);
+                if (g.getType() == C.TRACK_TYPE_AUDIO && id.startsWith("1:")) { String l = nz(f.language).toLowerCase(java.util.Locale.ROOT); int sc = l.startsWith("pt") || l.startsWith("por") ? 3 : l.isEmpty() || l.equals("und") ? 2 : 1; if (f.channelCount >= 6) sc *= 2; if (sc > as) { as = sc; ba = g; ai = i; } }
+                else if (g.getType() == C.TRACK_TYPE_VIDEO && id.startsWith("0:")) { int sc = f.height; if (sc > vs) { vs = sc; bv = g; vi = i; } } } }
+        if (ba == null) { if (!t.getGroups().isEmpty()) { dubPicked = true; dubState = 3; changed = 1; MainActivity.log("[dub] no sound the TV plays in the dubbed file"); } return; }
+        dubPicked = true; dubState = 1; changed = 1;
+        DefaultTrackSelector.Parameters.Builder pb = selector.buildUponParameters().setOverrideForType(new androidx.media3.common.TrackSelectionOverride(ba.getMediaTrackGroup(), ai));
+        if (bv != null) pb.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(bv.getMediaTrackGroup(), vi));
+        selector.setParameters(pb); MainActivity.log("[dub] picture from the first stream, sound from the dubbed one (" + nz(ba.getTrackFormat(ai).language) + ")"); }
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
@@ -258,6 +295,7 @@ public final class VideoPlane {
         lastUrl = url; freed = false;
         droppedFilm = 0; state = 1; firstFrame = 0; hasMedia = 1; error = ""; hdr = ""; vw = vh = 0; pos = startMs; dur = 0; buf = 0; unsup = 0; seeking = 0; changed = 1;
         audioLines = ""; textLines = ""; audioCur = -1; wantPlay = true; live = isLive;
+        dubGen++; dubMode = false; dubState = 0; dubPa = dubPb = null;
         MainActivity.keepScreen(true);
         run(() -> {
             ensure(); if (player == null) { state = 6; error = "no player"; return; }
@@ -269,6 +307,16 @@ public final class VideoPlane {
             MainActivity a = MainActivity.self;
             if (film) pb.clearViewportSizeConstraints(); else if (a != null) pb.setViewportSizeToPhysicalDisplaySize(a, true);
             selector.setParameters(pb);
+            if (url.startsWith("dub:") && url.indexOf('\n') > 0) { /* etapa-96: a picture and a dubbed sound from two streams */
+                String[] pa = url.substring(4).split("\n", 2); curPa = null; dubMode = true; dubPicked = false; dubChecked = false; dubB = pa[1];
+                dubPa = new Probe(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(pa[0]))), dubGen); dubPb = new Probe(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(pa[1]))), dubGen);
+                MediaSource ms = new AudioDelay.Source(new MergingMediaSource(true, true, dubPa, dubPb)); /* (the viewer's Audio delay moves the dubbed sound) */
+                player.setVolume(volTarget / 100f);
+                if (startMs > 0) player.setMediaSource(ms, startMs); else player.setMediaSource(ms);
+                player.setPlayWhenReady(true); player.prepare(); cues(java.util.Collections.emptyList());
+                MainActivity.log("[dub] joining a picture and a dubbed sound");
+                return;
+            }
             if (url.indexOf('\n') > 0) { /* "picture\naudio": YouTube's two files, played together */
                 String[] pa = url.split("\n"); curPa = pa; paStage = 0;
                 DefaultMediaSourceFactory mf = pa[0].contains("googlevideo.com") ? new DefaultMediaSourceFactory(new YtChunked(pa.length > 2 ? pa[2] : "")) : msfS; /* (YouTube's own files: in pieces, with the user agent of the client that asked) */

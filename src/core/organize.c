@@ -104,3 +104,10 @@ int sfilter_pass(const Stream *s) {
   if (!strcmp(store_get("sf_nohdr", "false"), "true")) { char hd[32]; best_hdr_of(all, hd, sizeof hd); if (hd[0]) return 0; }
   const char *fs = store_get("sf_size", "any"); if (strcmp(fs, "any")) { double g = gb_of(s, t), mx = atof(fs); if (g > 0 && g > mx) return 0; }
   return 1; }
+/* etapa-96: how surely a stream carries a Brazilian Portuguese track, from its own words: 2 sure (dublado, dual, PT-BR,
+   nacional, the flag), 1 maybe (multi), 0 not said */
+int sb_stream_dub_score(const Stream *s) {
+  char all[1400], t[1400]; snprintf(all, sizeof all, "%s %s %s", s->name, s->title, s->filename); low(all, t, sizeof t);
+  if (strstr(t, "dublad") || strstr(t, "dual") || strstr(t, "pt-br") || strstr(t, "ptbr") || strstr(t, "pt br") || strstr(t, "portugu") || strstr(t, "nacional") || strstr(t, "\xf0\x9f\x87\xa7\xf0\x9f\x87\xb7")) return 2;
+  if (strstr(t, "multi")) return 1;
+  return 0; }

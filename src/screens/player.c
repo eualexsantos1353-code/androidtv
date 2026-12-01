@@ -1535,6 +1535,25 @@ static void on_yt(const Trailer *t, const char *err, void *ud) {
 }
 static int quietNext;
 void player_quiet_next(void) { quietNext = 1; }
+/* etapa-96: a picture from one stream and the dubbed sound of another (VideoPlane's "dub:" join) */
+static struct { int on; char forUrl[SB_URL_MAX]; Stream dub; int seen, said; double at; } DUB;
+void player_dub_next(const Stream *video, const Stream *dub) { DUB.on = video && dub; if (!DUB.on) return; snprintf(DUB.forUrl, sizeof DUB.forUrl, "%s", video->url); DUB.dub = *dub; }
+static int dub_ok(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
+static void dub_join(const Stream *s) { /* P.url is the picture's own (through the header proxy if it needs one): the dubbed file's after it */
+  if (!DUB.on) return; DUB.on = 0; DUB.seen = 0; DUB.said = 0;
+  if (strcmp(DUB.forUrl, s->url) || !dub_ok(s) || !dub_ok(&DUB.dub) || strchr(P.url, '\n') || !strncmp(P.url, "dub:", 4)) return;
+  const Stream *d = &DUB.dub; char b[SB_URL_MAX]; snprintf(b, sizeof b, "%s", d->url);
+  if (d->hdrs[0] || d->rhdrs[0]) hproxy_url(d->url, d->hdrs, d->rhdrs, b, sizeof b);
+  if (strlen(P.url) + strlen(b) + 6 >= sizeof P.url) { fprintf(stderr, "[dub] the two addresses are too long together: the picture alone\n"); return; }
+  char j[SB_URL_MAX]; snprintf(j, sizeof j, "dub:%s\n%s", P.url, b); snprintf(P.url, sizeof P.url, "%s", j);
+  P.autoAudDone = 1; DUB.at = now_(); /* (the sound is the dubbed file's: never an automatic pick over it) */
+  char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] picture of this stream, sound of: %s\n", dn); }
+static void dub_tick(void) {
+  if (!P.open || P.closing || !DUB.at || strncmp(P.url, "dub:", 4)) return;
+  int st = video_dub_state(); if (st == DUB.seen) return; DUB.seen = st; int pt = !strncmp(i18n_lang(), "pt", 2);
+  if (st == 1 && !DUB.said) { DUB.said = 1; toast(pt ? "Imagem desta fonte + \xc3\xa1udio dublado de outra. Se a voz n\xc3\xa3o bater, ajuste em Atraso do \xc3\xa1udio" : "This stream's picture with another one's dubbed sound. If the voices are off, use Audio delay", 5000, NULL); }
+  else if (st == 2) toast(pt ? "As duas vers\xc3\xb5" "es t\xc3\xaam dura\xc3\xa7\xc3\xb5" "es diferentes: tocando s\xc3\xb3 a dublada" : "The two versions differ in length: playing the dubbed one alone", 5000, NULL);
+  else if (st == 3) toast(pt ? "A fonte dublada n\xc3\xa3o tem um \xc3\xa1udio que a TV toque: fica o original" : "The dubbed stream has no sound this TV plays: the original stays", 5000, NULL); }
 /* a preview playing in its box, picked: the player takes that very playback (nothing loaded again, no art), and the
    picture grows from the box to the screen while the page fades off around it */
 static struct { int on; char src[SB_URL_MAX]; float x, y, w, h, r; } AD;
@@ -1581,6 +1600,7 @@ static void play_stream(const Stream *s, const char *vid, double startAt) {
   trNextN = 0;
   P.st = *s; snprintf(P.url, sizeof P.url, "%s", s->url); snprintf(P.alt, sizeof P.alt, "%s", nextAlt); nextAlt[0] = 0;
   if ((s->hdrs[0] || s->rhdrs[0]) && !strncmp(s->url, "http", 4)) { hproxy_url(s->url, s->hdrs, s->rhdrs, P.url, sizeof P.url); fprintf(stderr, "[player] the stream wants its own headers: through %s\n", P.url); } /* every request for it carries them */
+  dub_join(s); /* etapa-96 */
   char info[700]; sb_stream_info(s, info, sizeof info); snprintf(P.sname, sizeof P.sname, "%s", info); snprintf(P.saddon, sizeof P.saddon, "%s", s->addon);
   if (!P.isTrailer && strcmp(P.type, "other")) sb_remember_stream(P.id, P.vid, s); /* the torrent itself, resolved again next time */
   if (!strncmp(P.url, "ytid:", 5)) { /* a YouTube video: found as the trailers are, behind the title art */
@@ -1946,6 +1966,7 @@ void player_tick(float dt) {
   if (awayHold && (!P.open || P.closing)) awayHold = 0;
   if (awayHold && video_state() == VID_PLAYING) { extern int app_behind(void); if (app_behind()) { video_pause(); save_progress(1); fprintf(stderr, "[player] behind another app: held as it started\n"); } }
   if (P.open) lx_tick(dt);
+  dub_tick(); /* etapa-96 */
   status_tick(); pw_tick(); ps_tick(); if (getenv("SB_PREV_LOG")) sp_dev_log(); { static double npAt; if (now_() - npAt > 1) { npAt = now_(); np_tick(); } }
   { int sk = P.open && P.seekT >= 0 && P.seekScrub && prev_enabled() && sp_active() && sp_made() > 0 && !live_bcast(); /* (no picture yet: the seek pill alone, never a row of loaders) */ /* a scrub of the viewer's with previews: in 0.18 s, out 0.45 s where it was let go */
     static double skLast; if (sk) { skLast = now_(); stripQuick = 0; } else if (stripQuick) skLast = -1e9; else if (stripT >= 0 && P.open && now_() - skLast < 0.6) sk = 1; /* (between two presses the strip stays: it never closes and opens again; OK on a picture: it goes at once) */

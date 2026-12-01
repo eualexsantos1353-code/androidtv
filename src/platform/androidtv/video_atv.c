@@ -95,6 +95,7 @@ int video_audio_tracks(VidTrack *out, int max) { int n = tracks(1, out, max); au
    receiver): 1 yes, 0 no, -1 not known (no list yet) */
 int video_audio_plays(int idx) { return idx >= 0 && idx < audPlaysN ? audPlays[idx] : -1; }
 int video_text_tracks(VidTrack *out, int max) { return tracks(3, out, max); }
+int video_dub_state(void) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "dubState", "()I"); if (!m) return 0; int r = (*e)->CallStaticIntMethod(e, atv_class(e, VP), m); return atv_check(e) ? r : 0; } /* etapa-96 */
 int video_audio_current(void) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "current", "(I)I"); if (!m) return 0; int r = (*e)->CallStaticIntMethod(e, atv_class(e, VP), m, (jint)1); return atv_check(e) ? r : 0; }
 void video_select_audio(int idx) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "select", "(II)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)1, (jint)idx); atv_check(e); } }
 void video_select_text(int idx) { JNIEnv *e = atv_env(); jmethodID m = atv_method(e, VP, "select", "(II)V"); if (m) { (*e)->CallStaticVoidMethod(e, atv_class(e, VP), m, (jint)3, (jint)idx); atv_check(e); } }
