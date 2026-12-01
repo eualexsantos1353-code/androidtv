@@ -1560,9 +1560,9 @@ static void dub_tick(void) {
   if (st == 2) { /* this dubbed file runs at another speed (or is another cut): the next one, else it alone */
     int k = DUB.cur + 1; while (k < DUB.n && !dub_url(k)) k++;
     if (k < DUB.n) { DUB.cur = k; double at = video_time(); if (at > 1) P.startAt = at; P.didResume = 0; P.live = 0; DUB.seen = 0;
-      fprintf(stderr, "[dub] %d s apart: the next dubbed stream\n", d); snprintf(m, sizeof m, pt ? "Essa dublada n\xc3\xa3o combina (%d s). Tentando outra\xe2\x80\xa6" : "That dub doesn't match (%d s). Trying another\xe2\x80\xa6", d); toast(m, 3500, NULL); video_load(P.url); return; }
+      fprintf(stderr, "[dub] %d s apart: the next dubbed stream\n", d); snprintf(m, sizeof m, pt ? "Essa dublada tem outra velocidade. Tentando outra\xe2\x80\xa6" : "That dub doesn't match (%d s). Trying another\xe2\x80\xa6", d); toast(m, 3500, NULL); video_load(P.url); return; }
     fprintf(stderr, "[dub] lengths %d s apart: the dubbed file alone\n", d);
-    snprintf(m, sizeof m, pt ? "Dublada %d s diferente da imagem: tocando s\xc3\xb3 ela" : "Dub %d s off the picture: playing it alone", d); toast(m, 5000, NULL); return; }
+    snprintf(m, sizeof m, pt ? "Dublada em outra velocidade: tocando s\xc3\xb3 ela" : "Dub %d s off the picture: playing it alone", d); toast(m, 5000, NULL); return; }
   if (DUB.said) return;
   if (st == 5) { DUB.said = 1; fprintf(stderr, "[dub] joined, lengths %d s apart\n", d);
     snprintf(m, sizeof m, pt ? "4K + dublado (vers\xc3\xb5" "es %d s diferentes). Voz fora? Atraso do \xc3\xa1udio" : "Picture + dub (%d s apart). Voices off? Audio delay", d); toast(m, 6000, NULL); }

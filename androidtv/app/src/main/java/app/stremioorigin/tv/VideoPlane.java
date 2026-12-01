@@ -255,7 +255,7 @@ public final class VideoPlane {
        Both files are read together (MergingMediaSource); the picture is taken from the first, the sound from the second.
        Their lengths are compared as soon as both are known: more than 3 s apart (another cut, a PAL speed-up) and the
        dubbed file plays alone from that moment, as the two would drift apart */
-    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (lengths differ), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
+    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (another speed), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
     private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
     private static volatile int dubDiffS;
     public static int dubState() { return dubState; }
@@ -268,18 +268,21 @@ public final class VideoPlane {
             if (!t.isEmpty()) { androidx.media3.common.Timeline.Window w = t.getWindow(0, new androidx.media3.common.Timeline.Window()); if (!w.isLive()) durUs = w.durationUs; }
             refreshSourceInfo(t); final int g = gen; ui.post(() -> dubCheck(g)); }
     }
+    private static float dubFpsA, dubFpsB;
+    /* etapa-100: lengths alone can't tell a speed change from a shorter cut (no end credits, a logo less): the frame
+       rates can. Another frame rate (25 against 23.976: the voices drift) drops the join; the same one, or none known
+       outside a PAL-like gap, keeps it, and the gap is said (Audio delay fixes a fixed offset) */
     private static void dubCheck(int g) {
-        if (g != dubGen || !dubMode || dubChecked || player == null || dubPa == null || dubPb == null) return;
+        if (g != dubGen || !dubMode || dubChecked || !dubPicked || player == null || dubPa == null || dubPb == null) return;
         long a = dubPa.durUs, b = dubPb.durUs; if (a == C.TIME_UNSET || b == C.TIME_UNSET) return; /* (not both known yet, or a stream with no end) */
         dubChecked = true; long diff = Math.abs(a - b) / 1000;
-        MainActivity.log("[dub] picture " + a / 1000000 + " s, dubbed " + b / 1000000 + " s (" + diff + " ms apart)");
-        /* etapa-98: a few seconds (or minutes of end credits) apart is normal between two releases: only a real speed
-           change (a PAL copy runs about 4 % shorter) makes the voices drift, so only over 3 % is the join dropped */
         dubDiffS = (int) (diff / 1000) * (b > a ? 1 : -1);
         double rel = (double) Math.abs(a - b) / Math.max(a, b);
-        if (rel <= 0.03) { if (diff > 3000) { dubState = 5; changed = 1; } return; }
+        boolean fpsKnown = dubFpsA > 0 && dubFpsB > 0, speed = fpsKnown ? Math.abs(dubFpsA / dubFpsB - 1) > 0.01 : rel > 0.039 && rel < 0.044;
+        MainActivity.log("[dub] picture " + a / 1000000 + " s @" + dubFpsA + ", dubbed " + b / 1000000 + " s @" + dubFpsB + " (" + diff + " ms apart): " + (speed ? "another speed" : "same speed"));
+        if (!speed) { if (diff > 3000) { dubState = 5; changed = 1; } return; }
         long at = player.getCurrentPosition(); dubMode = false; dubState = 2; changed = 1;
-        MainActivity.log("[dub] the two versions differ: the dubbed file alone, from " + at / 1000 + " s");
+        MainActivity.log("[dub] another speed: the dubbed file alone, from " + at / 1000 + " s");
         MediaSource one = new AudioDelay.Source(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB))));
         player.setMediaSource(one, at); player.prepare(); player.setPlayWhenReady(wantPlay); }
     /* the first time the joined tracks are known: the picture from the first file (its largest), the sound from the second (Portuguese first) */
@@ -289,11 +292,14 @@ public final class VideoPlane {
             for (int i = 0; i < g.length; i++) { if (!g.isTrackSupported(i)) continue; Format f = g.getTrackFormat(i);
                 if (g.getType() == C.TRACK_TYPE_AUDIO && id.startsWith("1:")) { String l = nz(f.language).toLowerCase(java.util.Locale.ROOT); int sc = l.startsWith("pt") || l.startsWith("por") ? 3 : l.isEmpty() || l.equals("und") ? 2 : 1; if (f.channelCount >= 6) sc *= 2; if (sc > as) { as = sc; ba = g; ai = i; } }
                 else if (g.getType() == C.TRACK_TYPE_VIDEO && id.startsWith("0:")) { int sc = f.height; if (sc > vs) { vs = sc; bv = g; vi = i; } } } }
+        dubFpsA = bv != null && bv.getTrackFormat(vi).frameRate > 0 ? bv.getTrackFormat(vi).frameRate : -1; dubFpsB = -1;
+        for (Tracks.Group g : t.getGroups()) { String id = g.getMediaTrackGroup().id; if (id != null && id.startsWith("1:") && g.getType() == C.TRACK_TYPE_VIDEO) for (int i = 0; i < g.length; i++) if (g.getTrackFormat(i).frameRate > 0) dubFpsB = g.getTrackFormat(i).frameRate; }
         if (ba == null) { if (!t.getGroups().isEmpty()) { dubPicked = true; dubState = 3; changed = 1; MainActivity.log("[dub] no sound the TV plays in the dubbed file"); } return; }
         dubPicked = true; dubState = 1; changed = 1;
         DefaultTrackSelector.Parameters.Builder pb = selector.buildUponParameters().setOverrideForType(new androidx.media3.common.TrackSelectionOverride(ba.getMediaTrackGroup(), ai));
         if (bv != null) pb.setOverrideForType(new androidx.media3.common.TrackSelectionOverride(bv.getMediaTrackGroup(), vi));
-        selector.setParameters(pb); MainActivity.log("[dub] picture from the first stream, sound from the dubbed one (" + nz(ba.getTrackFormat(ai).language) + ")"); }
+        selector.setParameters(pb); MainActivity.log("[dub] picture from the first stream, sound from the dubbed one (" + nz(ba.getTrackFormat(ai).language) + ")");
+        final int g0 = dubGen; ui.post(() -> dubCheck(g0)); } /* (the lengths may already be known) */
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
