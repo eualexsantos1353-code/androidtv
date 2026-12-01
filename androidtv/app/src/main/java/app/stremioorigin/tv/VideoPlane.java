@@ -257,7 +257,9 @@ public final class VideoPlane {
        dubbed file plays alone from that moment, as the two would drift apart */
     private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (lengths differ), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
     private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
+    private static volatile int dubDiffS;
     public static int dubState() { return dubState; }
+    public static int dubDiff() { return dubDiffS; }
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     static final class Probe extends androidx.media3.exoplayer.source.WrappingMediaSource {
         volatile long durUs = C.TIME_UNSET; final int gen;
@@ -271,7 +273,11 @@ public final class VideoPlane {
         long a = dubPa.durUs, b = dubPb.durUs; if (a == C.TIME_UNSET || b == C.TIME_UNSET) return; /* (not both known yet, or a stream with no end) */
         dubChecked = true; long diff = Math.abs(a - b) / 1000;
         MainActivity.log("[dub] picture " + a / 1000000 + " s, dubbed " + b / 1000000 + " s (" + diff + " ms apart)");
-        if (diff <= 3000) return;
+        /* etapa-98: a few seconds (or minutes of end credits) apart is normal between two releases: only a real speed
+           change (a PAL copy runs about 4 % shorter) makes the voices drift, so only over 3 % is the join dropped */
+        dubDiffS = (int) (diff / 1000) * (b > a ? 1 : -1);
+        double rel = (double) Math.abs(a - b) / Math.max(a, b);
+        if (rel <= 0.03) { if (diff > 3000) { dubState = 5; changed = 1; } return; }
         long at = player.getCurrentPosition(); dubMode = false; dubState = 2; changed = 1;
         MainActivity.log("[dub] the two versions differ: the dubbed file alone, from " + at / 1000 + " s");
         MediaSource one = new AudioDelay.Source(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB))));
@@ -295,7 +301,7 @@ public final class VideoPlane {
         lastUrl = url; freed = false;
         droppedFilm = 0; state = 1; firstFrame = 0; hasMedia = 1; error = ""; hdr = ""; vw = vh = 0; pos = startMs; dur = 0; buf = 0; unsup = 0; seeking = 0; changed = 1;
         audioLines = ""; textLines = ""; audioCur = -1; wantPlay = true; live = isLive;
-        dubGen++; dubMode = false; dubState = 0; dubPa = dubPb = null;
+        dubGen++; dubMode = false; dubState = 0; dubDiffS = 0; dubPa = dubPb = null;
         MainActivity.keepScreen(true);
         run(() -> {
             ensure(); if (player == null) { state = 6; error = "no player"; return; }

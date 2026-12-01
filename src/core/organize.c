@@ -109,7 +109,7 @@ int sfilter_pass(const Stream *s) {
 static int has_word_low(const char *l, const char *w) { size_t n = strlen(w); for (const char *p = l; (p = strstr(p, w)); p++) { int a = p == l || !isalnum((unsigned char)p[-1]), b = !isalnum((unsigned char)p[n]); if (a && b) return 1; } return 0; }
 int sb_stream_dub_score(const Stream *s) { /* etapa-97: the addon's own name counts ("… (ptbr)"), and "no PT-BR version" is not a dub */
   char all[1600], t[1600]; snprintf(all, sizeof all, "%s %s %s %s", s->addon, s->name, s->title, s->filename); low(all, t, sizeof t);
-  if (strstr(t, "sem vers") || strstr(t, "sem dub") || strstr(t, "sem audio") || strstr(t, "sem \xc3\xa1udio") || strstr(t, "no pt-br") || strstr(t, "not dubbed")) return 0;
+  if (strstr(t, "sem vers") || strstr(t, "sem dub") || strstr(t, "sem audio") || strstr(t, "sem \xc3\xa1udio") || strstr(t, "no pt-br") || strstr(t, "not dubbed") || strstr(t, "ainda n") || strstr(t, "me avise") || strstr(t, "quando sair")) return 0; /* etapa-98: "Me avise quando sair a versão nacional" is no dub */
   int dual = strstr(t, "dual") != NULL;
   if (!dual && (strstr(t, "legendado") || has_word_low(t, "leg"))) return 0;
   if (strstr(t, "dublad") || dual || strstr(t, "pt-br") || strstr(t, "ptbr") || strstr(t, "pt br") || strstr(t, "portugu") || strstr(t, "nacional") || strstr(t, "\xf0\x9f\x87\xa7\xf0\x9f\x87\xb7")) return 2;
