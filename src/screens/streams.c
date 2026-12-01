@@ -142,19 +142,28 @@ void streams_close(int instant) {
 static int dub_http(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
 static int res_rank(const Stream *s) { char all[1400]; snprintf(all, sizeof all, "%s %s %s", s->name, s->title, s->filename); const char *r = best_res_of(all);
   return !r ? 2 : !strcmp(r, "720p") ? 5 : !strcmp(r, "1080p") ? 4 : !strcmp(r, "4K") ? 1 : 3; }
-static const Stream *dub_partner(const Stream *v) {
-  if (!v || !dub_http(v) || sb_stream_dub_score(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return NULL;
-  const Stream *b = NULL; int bs = 0;
+/* etapa-99: the source itself counts as dubbed only when it says so surely and doesn't say "Original" (Right joins anyway) */
+static int v_dubbed(const Stream *v) { if (sb_stream_dub_score(v) < 2) return 0; char all[1400], l[1400]; snprintf(all, sizeof all, "%s %s", v->name, v->title); sb_plain_lower(all, l, sizeof l); return !strstr(l, "original"); }
+static int dub_partners(const Stream *v, Stream *out, int max) { /* the best dubbed streams first */
+  if (!v || !dub_http(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return 0;
+  const Stream *b[64]; int bs[64], m = 0;
+  for (int g = 0; g < S.ng; g++) { if (S.groups[g].resume) continue; for (int i = 0; i < S.groups[g].n && m < 64; i++) { const Stream *c = &S.groups[g].items[i];
+      if (c == v || !dub_http(c) || !strcmp(c->url, v->url)) continue; int d = sb_stream_dub_score(c); if (d < 2) continue;
+      b[m] = c; bs[m++] = d * 10 + res_rank(c) + (!strcmp(c->addon, v->addon) ? 1 : 0); } }
+  int n = 0; while (n < max && n < m) { int bi = n; for (int k = n + 1; k < m; k++) if (bs[k] > bs[bi]) bi = k; const Stream *t = b[n]; int ts = bs[n]; b[n] = b[bi]; bs[n] = bs[bi]; b[bi] = t; bs[bi] = ts; n++; }
+  for (int k = 0; k < n; k++) out[k] = *b[k]; return n; }
+static const Stream *dub_partner(const Stream *v) { /* (the hint: is there one at all) */
+  if (!v || !dub_http(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return NULL;
   for (int g = 0; g < S.ng; g++) { if (S.groups[g].resume) continue; for (int i = 0; i < S.groups[g].n; i++) { const Stream *c = &S.groups[g].items[i];
-      if (c == v || !dub_http(c) || !strcmp(c->url, v->url)) continue; int d = sb_stream_dub_score(c); if (!d) continue;
-      int sc = d * 10 + res_rank(c) + (!strcmp(c->addon, v->addon) ? 1 : 0); if (sc > bs) { bs = sc; b = c; } } }
-  return b; }
+      if (c != v && dub_http(c) && strcmp(c->url, v->url) && sb_stream_dub_score(c) >= 2) return c; } }
+  return NULL; }
 static int dubAuto(void) { return !strcmp(store_get("dubAuto", "false"), "true"); }
-static void play_dub(int i) { const Stream *s = S.items[i], *d = dub_partner(s); int pt = !strncmp(i18n_lang(), "pt", 2);
-  if (!d) { nudge_start(&S.nudge, K_RIGHT); toast(sb_stream_dub_score(s) ? (pt ? "Esta fonte j\xc3\xa1 \xc3\xa9 dublada" : "This stream is already dubbed") : (pt ? "Nenhuma fonte dublada (link direto) nesta lista para juntar" : "No dubbed direct-link stream in this list to join"), 2500, NULL); return; } fpill_press(&S.pill); sound_play(SND_PLAY);
-  char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] %s + the sound of %s\n", s->addon, dn); player_dub_next(s, d); app_play(s, S.type, S.id, S.vid, 0); }
+static Stream dubBuf[3];
+static void play_dub(int i) { const Stream *s = S.items[i]; int n = dub_partners(s, dubBuf, 3), pt = !strncmp(i18n_lang(), "pt", 2);
+  if (!n) { nudge_start(&S.nudge, K_RIGHT); toast(!dub_http(s) ? (pt ? "Fonte torrent: a jun\xc3\xa7\xc3\xa3o s\xc3\xb3 funciona com link direto" : "A torrent: joining needs a direct link") : (pt ? "Nenhuma fonte dublada (link direto) nesta lista para juntar" : "No dubbed direct-link stream in this list to join"), 2500, NULL); return; }
+  fpill_press(&S.pill); sound_play(SND_PLAY); fprintf(stderr, "[dub] %s + %d dubbed stream(s) to try\n", s->addon, n); player_dub_next(s, dubBuf, n); app_play(s, S.type, S.id, S.vid, 0); }
 static void play(int i) { const Stream *s = S.items[i]; fpill_press(&S.pill);
-  if (dubAuto() && !overP) { const Stream *d = dub_partner(s); if (d) player_dub_next(s, d); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
+  if (dubAuto() && !overP && !v_dubbed(s)) { int n = dub_partners(s, dubBuf, 3); if (n) player_dub_next(s, dubBuf, n); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
   if (overP && player_open()) { streams_close(0); hub_close(); player_zap_begin(); player_quiet_next(); } /* (over the picture: the switch fades through black as the channel keys do) */
   app_play(s, S.type, S.id, S.vid, 0); }
 /* the best pick's details: the row grows into a panel that hugs the stream's own words (every line as the addon wrote
@@ -410,7 +419,7 @@ static void draw(void) {
     int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
     if (ds[0]) text_draw_wrapped(ds, rtl ? lx - 24 + nx : x0 + 24 + nx, ty + (DS_LH - text_line_height(DS_PX)) / 2, LW - 48, DS_MAX, DS_PX, 400, f ? ACC_FG : WHITE_A(204), 0, al, DS_LH);
     if (S.kind[i] == R_PLAIN && f && !overP) { float ha = (float)((now - S.restAt - 0.6) / 0.3); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* etapa-96: resting on a row with no dub: Right joins one */
-      static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = dub_partner(dq) != NULL; }
+      static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = !v_dubbed(dq) && dub_partner(dq) != NULL; }
       if (ha > 0 && dqHas) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + ih - 24 + ny, K_RIGHT, !strncmp(i18n_lang(), "pt", 2) ? "+ \xc3\x81udio dublado" : "+ Dubbed sound", col_alpha(ACC_FG, 0.85f * ha), !rtl); }
     if (S.kind[i] != R_PLAIN && f) { float ha = (float)((now - S.restAt - 3) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* resting on it 3 s: how to see all of it, faint */
       if (S.holding || S.info) ha = 0;

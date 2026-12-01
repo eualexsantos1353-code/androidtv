@@ -59,8 +59,8 @@ char *player_cast_tracks(void);                               /* the subtitles a
 void player_cast_track(const char *kind, const char *id, int ms); /* "sub" id|"off", "audio" id, "subdelay" ms: as a pick in the trays */   /* a film open, its picture up and paused */
 void player_title_hint(const Item *it);
 void player_quiet_next(void);
-/* etapa-96: the next play of `video` takes its sound from `dub` (another stream of the same title, dubbed) */
-void player_dub_next(const Stream *video, const Stream *dub);
+/* etapa-96: the next play of `video` takes its sound from a dubbed stream of the same title */
+void player_dub_next(const Stream *video, const Stream *dubs, int n); /* etapa-99: up to 3, tried in turn */
 void player_adopt_next(const char *src, float x, float y, float w, float h, float radius); /* the next play is the preview playing in that box: taken as it plays, grown to the screen */
 int player_page_morphing(void); /* a preview growing to the screen or back into its box: the page under it is still, drawn once */
 float player_page_alpha(void);  /* the page under the player: faded as a preview grows */
