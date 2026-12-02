@@ -158,12 +158,12 @@ static const Stream *dub_partner(const Stream *v) { /* (the hint: is there one a
       if (c != v && dub_http(c) && strcmp(c->url, v->url) && sb_stream_dub_score(c) >= 2) return c; } }
   return NULL; }
 static int dubAuto(void) { return !strcmp(store_get("dubAuto", "false"), "true"); }
-static Stream dubBuf[3];
-static void play_dub(int i) { const Stream *s = S.items[i]; int n = dub_partners(s, dubBuf, 3), pt = !strncmp(i18n_lang(), "pt", 2);
+static Stream dubBuf[5];
+static void play_dub(int i) { const Stream *s = S.items[i]; int n = dub_partners(s, dubBuf, 5), pt = !strncmp(i18n_lang(), "pt", 2);
   if (!n) { nudge_start(&S.nudge, K_RIGHT); toast(!dub_http(s) ? (pt ? "Fonte torrent: a jun\xc3\xa7\xc3\xa3o s\xc3\xb3 funciona com link direto" : "A torrent: joining needs a direct link") : (pt ? "Nenhuma fonte dublada (link direto) nesta lista para juntar" : "No dubbed direct-link stream in this list to join"), 2500, NULL); return; }
   fpill_press(&S.pill); sound_play(SND_PLAY); fprintf(stderr, "[dub] %s + %d dubbed stream(s) to try\n", s->addon, n); player_dub_next(s, dubBuf, n); app_play(s, S.type, S.id, S.vid, 0); }
 static void play(int i) { const Stream *s = S.items[i]; fpill_press(&S.pill);
-  if (dubAuto() && !overP && !v_dubbed(s)) { int n = dub_partners(s, dubBuf, 3); if (n) player_dub_next(s, dubBuf, n); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
+  if (dubAuto() && !overP && !v_dubbed(s)) { int n = dub_partners(s, dubBuf, 5); if (n) player_dub_next(s, dubBuf, n); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
   if (overP && player_open()) { streams_close(0); hub_close(); player_zap_begin(); player_quiet_next(); } /* (over the picture: the switch fades through black as the channel keys do) */
   app_play(s, S.type, S.id, S.vid, 0); }
 /* the best pick's details: the row grows into a panel that hugs the stream's own words (every line as the addon wrote

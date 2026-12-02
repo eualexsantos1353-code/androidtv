@@ -1536,23 +1536,48 @@ static void on_yt(const Trailer *t, const char *err, void *ud) {
 static int quietNext;
 void player_quiet_next(void) { quietNext = 1; }
 /* etapa-96: a picture from one stream and the dubbed sound of another (VideoPlane's "dub:" join) */
-#define DUBN 3
-static struct { int on; char forUrl[SB_URL_MAX], pic[SB_URL_MAX]; Stream c[DUBN]; int n, cur; int seen, said; double at; } DUB; /* etapa-99: up to 3 dubbed streams, tried in turn */
+#define DUBN 5
+static struct { int on; char forUrl[SB_URL_MAX], pic[SB_URL_MAX]; Stream c[DUBN]; int n, cur; int seen, said; double at; char key[64]; } DUB; /* etapa-99: dubbed streams, tried in turn */
 void player_dub_next(const Stream *video, const Stream *dubs, int n) { DUB.on = video && dubs && n > 0; if (!DUB.on) return; if (n > DUBN) n = DUBN;
   snprintf(DUB.forUrl, sizeof DUB.forUrl, "%s", video->url); for (int i = 0; i < n; i++) DUB.c[i] = dubs[i]; DUB.n = n; DUB.cur = 0; }
 static int dub_ok(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
-static int dub_url(int k) { /* P.url = the picture with dubbed stream k's sound */
+/* etapa-103: the sync found for this picture with this dubbed stream, kept (their addresses change, their words don't) */
+static void dub_key(int k, char *out, size_t cap) { char a[700], b[700]; sb_stream_info(&P.st, a, sizeof a); sb_stream_info(&DUB.c[k], b, sizeof b); unsigned h = 2166136261u;
+  for (const char *q = P.vid; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u; for (const char *q = a; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u; h ^= 0x9e37u; for (const char *q = b; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
+  snprintf(out, cap, "dubLag_%08x", h); }
+static int dub_url(int k) { /* P.url = the picture with dubbed stream k's sound (and the sync kept for the pair, if any) */
   const Stream *d = &DUB.c[k]; if (!dub_ok(d)) return 0; char b[SB_URL_MAX]; snprintf(b, sizeof b, "%s", d->url);
   if (d->hdrs[0] || d->rhdrs[0]) hproxy_url(d->url, d->hdrs, d->rhdrs, b, sizeof b);
-  if (strlen(DUB.pic) + strlen(b) + 6 >= sizeof P.url) { fprintf(stderr, "[dub] the two addresses are too long together\n"); return 0; }
-  snprintf(P.url, sizeof P.url, "dub:%s\n%s", DUB.pic, b); char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] picture of this stream, sound of (%d/%d): %s\n", k + 1, DUB.n, dn); return 1; }
+  if (strlen(DUB.pic) + strlen(b) + 32 >= sizeof P.url) { fprintf(stderr, "[dub] the two addresses are too long together\n"); return 0; }
+  dub_key(k, DUB.key, sizeof DUB.key); const char *kept = store_get(DUB.key, "");
+  if (*kept) snprintf(P.url, sizeof P.url, "dub:@%d;%s\n%s", atoi(kept), DUB.pic, b); else snprintf(P.url, sizeof P.url, "dub:%s\n%s", DUB.pic, b);
+  char dn[600]; sb_stream_info(d, dn, sizeof dn); fprintf(stderr, "[dub] picture of this stream, sound of (%d/%d)%s%s: %s\n", k + 1, DUB.n, *kept ? ", kept sync " : "", kept, dn); return 1; }
 static void dub_join(const Stream *s) { /* P.url is the picture's own (through the header proxy if it needs one): the dubbed file's after it */
-  if (!DUB.on) return; DUB.on = 0; DUB.seen = 0; DUB.said = 0; DUB.at = 0;
-  if (strcmp(DUB.forUrl, s->url) || !dub_ok(s) || strchr(P.url, '\n') || !strncmp(P.url, "dub:", 4)) return;
+  if (!DUB.on) { DUB.n = 0; DUB.at = 0; return; } DUB.on = 0; DUB.seen = 0; DUB.said = 0; DUB.at = 0;
+  if (strcmp(DUB.forUrl, s->url) || !dub_ok(s) || strchr(P.url, '\n') || !strncmp(P.url, "dub:", 4)) { DUB.n = 0; return; }
   snprintf(DUB.pic, sizeof DUB.pic, "%s", P.url);
   for (DUB.cur = 0; DUB.cur < DUB.n; DUB.cur++) if (dub_url(DUB.cur)) break;
-  if (DUB.cur >= DUB.n) { snprintf(P.url, sizeof P.url, "%s", DUB.pic); return; }
+  if (DUB.cur >= DUB.n) { snprintf(P.url, sizeof P.url, "%s", DUB.pic); DUB.n = 0; return; }
   P.autoAudDone = 1; DUB.at = now_(); } /* (the sound is the dubbed file's: never an automatic pick over it) */
+static void dub_reload(void) { double at = video_time(); if (at > 1) P.startAt = at; P.didResume = 0; P.live = 0; DUB.seen = 0; DUB.said = 0; video_load(P.url); }
+/* etapa-103: the Audio tray: the dubbed versions to choose from, sync again, or the picture's own sound */
+static void dub_rows(void) {
+  if (!DUB.n || !DUB.at || P.isTrailer) return; int pt = !strncmp(i18n_lang(), "pt", 2); int joined = !strncmp(P.url, "dub:", 4);
+  for (int k = 0; k < DUB.n; k++) { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); if (!x) return; const Stream *d = &DUB.c[k];
+    char nm[200]; snprintf(nm, sizeof nm, "%.*s", (int)strcspn(d->name, "\n"), d->name); for (char *q = nm; *q; q++) if (*q == '\n') *q = ' ';
+    snprintf(x->lb, 200, "%s %d \xc2\xb7 %s", pt ? "Dublado" : "Dub", k + 1, d->addon[0] ? d->addon : nm);
+    { char t[400]; snprintf(t, sizeof t, "%s %s", d->name, d->title); const char *r = best_res_of(t); snprintf(x->sub, 120, "%s%s%s", r ? r : "", r && joined && k == DUB.cur ? " \xc2\xb7 " : "", joined && k == DUB.cur ? (pt ? "em uso" : "in use") : ""); }
+    snprintf(x->u, 1024, "dub:%d", k); x->i = -200 - k; x->on = joined && k == DUB.cur; }
+  if (joined) { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); if (!x) return; snprintf(x->lb, 200, "%s", pt ? "Sincronizar a voz de novo" : "Sync the voices again"); snprintf(x->u, 1024, "dub:sync"); x->i = -210; }
+  { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); if (!x) return; snprintf(x->lb, 200, "%s", pt ? "Sem dublagem (\xc3\xa1udio da imagem)" : "No dub (the picture's sound)"); snprintf(x->u, 1024, "dub:off"); x->i = -211; x->on = !joined; } }
+static int dub_choose(TItem *it) {
+  if (strncmp(it->u, "dub:", 4)) return 0; int pt = !strncmp(i18n_lang(), "pt", 2);
+  if (!strcmp(it->u, "dub:sync")) { video_dub_resync(); close_tray(); return 1; }
+  if (!strcmp(it->u, "dub:off")) { if (strncmp(P.url, "dub:", 4)) { close_tray(); return 1; } snprintf(P.url, sizeof P.url, "%s", DUB.pic); P.autoAudDone = 0; dub_reload(); close_tray(); toast(pt ? "Sem dublagem" : "No dub", 2000, NULL); return 1; }
+  int k = atoi(it->u + 4); if (k < 0 || k >= DUB.n) return 1;
+  if (!strncmp(P.url, "dub:", 4) && k == DUB.cur) { close_tray(); return 1; }
+  if (!dub_url(k)) { toast(pt ? "Essa vers\xc3\xa3o n\xc3\xa3o d\xc3\xa1 para juntar" : "That version can't be joined", 2500, NULL); return 1; }
+  DUB.cur = k; P.autoAudDone = 1; DUB.at = now_(); dub_reload(); close_tray(); return 1; }
 static void dub_tick(void) {
   if (!P.open || P.closing || !DUB.at || strncmp(P.url, "dub:", 4)) return;
   int st = video_dub_state(); if (st == DUB.seen) return; DUB.seen = st; int pt = !strncmp(i18n_lang(), "pt", 2);
@@ -1564,7 +1589,8 @@ static void dub_tick(void) {
     fprintf(stderr, "[dub] lengths %d s apart: the dubbed file alone\n", d);
     snprintf(m, sizeof m, pt ? "Dublada em outra velocidade: tocando s\xc3\xb3 ela" : "Dub %d s off the picture: playing it alone", d); toast(m, 5000, NULL); return; }
   if (st == 6) { toast(pt ? "Sincronizando a voz dublada\xe2\x80\xa6" : "Syncing the dubbed voices\xe2\x80\xa6", 3000, NULL); return; } /* etapa-101 */
-  if (st == 7) { int l = video_dub_lag(); fprintf(stderr, "[dub] voices synced: %d ms\n", l);
+  if (st == 9) { int l = video_dub_lag(); snprintf(m, sizeof m, pt ? "Sincronia lembrada deste filme (%+.1f s)" : "This film's kept sync (%+.1f s)", l / 1000.0); toast(m, 3500, NULL); return; } /* etapa-103 */
+  if (st == 7) { int l = video_dub_lag(); fprintf(stderr, "[dub] voices synced: %d ms\n", l); { char v[16]; snprintf(v, sizeof v, "%d", l); if (DUB.key[0]) store_set(DUB.key, v); } /* etapa-103: kept for the pair */
     if (l > -80 && l < 80) snprintf(m, sizeof m, "%s", pt ? "Voz dublada j\xc3\xa1 estava na sincronia certa" : "The dubbed voices were already in sync");
     else snprintf(m, sizeof m, pt ? "Voz sincronizada sozinha (%+.1f s)" : "Voices synced by themselves (%+.1f s)", l / 1000.0); toast(m, 4000, NULL); return; }
   if (st == 8) { toast(pt ? "N\xc3\xa3o consegui sincronizar sozinho: ajuste em Atraso do \xc3\xa1udio" : "Couldn't sync by itself: use Audio delay", 5000, NULL); return; }

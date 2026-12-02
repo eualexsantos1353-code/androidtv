@@ -257,7 +257,7 @@ public final class VideoPlane {
        dubbed file plays alone from that moment, as the two would drift apart */
     private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (another speed), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
     private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
-    private static volatile int dubDiffS, dubLagMs; private static boolean dubSynced; private static String dubA;
+    private static volatile int dubDiffS, dubLagMs; private static boolean dubSynced; private static String dubA; private static long dubClipA, dubClipB; /* etapa-103: what is cut from each file's start (µs) */
     public static int dubLag() { return dubLagMs; }
     public static int dubState() { return dubState; }
     public static int dubDiff() { return dubDiffS; }
@@ -281,34 +281,48 @@ public final class VideoPlane {
         double rel = (double) Math.abs(a - b) / Math.max(a, b);
         boolean fpsKnown = dubFpsA > 0 && dubFpsB > 0, speed = fpsKnown ? Math.abs(dubFpsA / dubFpsB - 1) > 0.01 : rel > 0.039 && rel < 0.044;
         MainActivity.log("[dub] picture " + a / 1000000 + " s @" + dubFpsA + ", dubbed " + b / 1000000 + " s @" + dubFpsB + " (" + diff + " ms apart): " + (speed ? "another speed" : "same speed"));
-        if (!speed) { if (diff > 3000) { dubState = 5; changed = 1; } dubSyncStart(g); return; }
+        if (!speed) { if (diff > 3000 && dubState != 9) { dubState = 5; changed = 1; } dubSyncStart(g); return; }
         long at = player.getCurrentPosition(); dubMode = false; dubState = 2; changed = 1;
         MainActivity.log("[dub] another speed: the dubbed file alone, from " + at / 1000 + " s");
         MediaSource one = new AudioDelay.Source(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB))));
         player.setMediaSource(one, at); player.prepare(); player.setPlayWhenReady(wantPlay); }
-    /* etapa-101: the voices set on the picture by ear (DubSync), once per join, a minute and a half past where it plays */
+    /* the two files with what is cut from each one's start, joined (and the viewer's Audio delay around them) */
+    private static MediaSource dubSources(int g) {
+        MediaSource ma = msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubA))), mb = msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB)));
+        if (dubClipA > 0) ma = new androidx.media3.exoplayer.source.ClippingMediaSource(ma, dubClipA, C.TIME_END_OF_SOURCE);
+        if (dubClipB > 0) mb = new androidx.media3.exoplayer.source.ClippingMediaSource(mb, dubClipB, C.TIME_END_OF_SOURCE);
+        dubPa = new Probe(ma, g); dubPb = new Probe(mb, g); return new AudioDelay.Source(new MergingMediaSource(true, true, dubPa, dubPb)); }
+    /* etapa-101/103: the voices set on the picture by ear (DubSync): two stretches of the film, a minute and a half past
+       where it plays and further on; when both agree their mean, else the surer one */
+    public static void dubResync() { run(() -> { if (!dubMode || player == null) return; dubSynced = false; dubSyncStart(dubGen); }); }
     private static void dubSyncStart(final int g) {
         if (dubSynced || player == null) return; dubSynced = true;
-        final String a = dubA, b = dubB; long d = player.getDuration(); long p = Math.max(0, player.getCurrentPosition());
-        long at = p + 90_000; if (d > 0 && at > d - 150_000) at = Math.max(60_000, d / 2); final long atUs = at * 1000;
-        dubState = 6; changed = 1; MainActivity.log("[dub-sync] listening around " + at / 1000 + " s");
+        final String a = dubA, b = dubB; long d = player.getDuration() + dubClipA / 1000; long p = Math.max(0, player.getCurrentPosition()) + dubClipA / 1000; /* (in the picture file's own time) */
+        long at1 = p + 90_000; if (d > 0 && at1 > d - 150_000) at1 = Math.max(60_000, d / 2);
+        long at2 = d > 0 ? d * 55 / 100 : -1; if (at2 > 0 && Math.abs(at2 - at1) < 600_000) at2 = d > 0 && at1 < d / 2 ? d * 75 / 100 : d * 30 / 100; if (at2 > 0 && d > 0 && at2 > d - 150_000) at2 = -1;
+        final long u1 = at1 * 1000, u2 = at2 * 1000;
+        dubState = 6; changed = 1; MainActivity.log("[dub-sync] listening around " + at1 / 1000 + " s" + (at2 > 0 ? " and " + at2 / 1000 + " s" : ""));
         Thread t = new Thread(() -> {
-            long lag = DubSync.find(a, b, atUs, System.currentTimeMillis() + 90_000);
+            long end = System.currentTimeMillis() + 150_000;
+            long l1 = DubSync.find(a, b, u1, end); float s1 = DubSync.score; String w1 = DubSync.why;
+            long l2 = u2 > 0 ? DubSync.find(a, b, u2, end) : DubSync.FAIL; float s2 = DubSync.score;
+            long lag;
+            if (l1 != DubSync.FAIL && l2 != DubSync.FAIL) { lag = Math.abs(l1 - l2) <= 250_000 ? (l1 + l2) / 2 : (s1 >= s2 ? l1 : l2);
+                MainActivity.log("[dub-sync] two stretches: " + l1 / 1000 + " ms and " + l2 / 1000 + " ms" + (Math.abs(l1 - l2) <= 250_000 ? " (together)" : " (apart: the surer one)")); }
+            else lag = l1 != DubSync.FAIL ? l1 : l2;
+            if (lag == DubSync.FAIL && DubSync.why.isEmpty()) DubSync.why = w1;
             final long lg = lag; ui.post(() -> dubSyncApply(g, lg)); }, "dub-sync");
         t.setPriority(Thread.MIN_PRIORITY); t.start(); }
     private static void dubSyncApply(int g, long lagUs) {
         if (g != dubGen || !dubMode || player == null) return;
         if (lagUs == DubSync.FAIL) { dubState = 8; changed = 1; MainActivity.log("[dub-sync] not found: " + DubSync.why); return; }
-        dubLagMs = (int) (lagUs / 1000);
-        if (Math.abs(lagUs) < 80_000) { dubState = 7; changed = 1; MainActivity.log("[dub-sync] already together (" + dubLagMs + " ms)"); return; }
-        long p = player.getCurrentPosition(), np = p;
-        MediaSource ma = msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubA))), mb = msfS.createMediaSource(MediaItem.fromUri(Uri.parse(dubB)));
-        /* the dubbed sound later: its start cut by the lag; sooner: the picture's start cut instead (its moments move by as much) */
-        if (lagUs > 0) mb = new androidx.media3.exoplayer.source.ClippingMediaSource(mb, lagUs, C.TIME_END_OF_SOURCE);
-        else { ma = new androidx.media3.exoplayer.source.ClippingMediaSource(ma, -lagUs, C.TIME_END_OF_SOURCE); np = Math.max(0, p + lagUs / 1000); }
-        dubPa = new Probe(ma, g); dubPb = new Probe(mb, g); dubPicked = false; dubChecked = true;
-        player.setMediaSource(new AudioDelay.Source(new MergingMediaSource(true, true, dubPa, dubPb)), np); player.prepare(); player.setPlayWhenReady(wantPlay);
-        dubState = 7; changed = 1; MainActivity.log("[dub-sync] the dubbed sound moved by " + dubLagMs + " ms"); }
+        long cur = dubClipB - dubClipA; dubLagMs = (int) (lagUs / 1000);
+        if (Math.abs(lagUs - cur) < 40_000) { dubState = 7; changed = 1; MainActivity.log("[dub-sync] already together (" + dubLagMs + " ms)"); return; }
+        long raw = player.getCurrentPosition() + dubClipA / 1000; /* the picture file's own moment */
+        dubClipA = lagUs < 0 ? -lagUs : 0; dubClipB = lagUs > 0 ? lagUs : 0; long np = Math.max(0, raw - dubClipA / 1000);
+        dubPicked = false; dubChecked = true;
+        player.setMediaSource(dubSources(g), np); player.prepare(); player.setPlayWhenReady(wantPlay);
+        dubState = 7; changed = 1; MainActivity.log("[dub-sync] the dubbed sound set " + dubLagMs + " ms from the picture"); }
     /* the first time the joined tracks are known: the picture from the first file (its largest), the sound from the second (Portuguese first) */
     private static void dubPick(Tracks t) {
         Tracks.Group ba = null, bv = null; int ai = 0, vi = 0, as = -1, vs = -1;
@@ -344,9 +358,11 @@ public final class VideoPlane {
             if (film) pb.clearViewportSizeConstraints(); else if (a != null) pb.setViewportSizeToPhysicalDisplaySize(a, true);
             selector.setParameters(pb);
             if (url.startsWith("dub:") && url.indexOf('\n') > 0) { /* etapa-96: a picture and a dubbed sound from two streams */
-                String[] pa = url.substring(4).split("\n", 2); curPa = null; dubMode = true; dubPicked = false; dubChecked = false; dubB = pa[1]; dubA = pa[0];
-                dubPa = new Probe(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(pa[0]))), dubGen); dubPb = new Probe(msfS.createMediaSource(MediaItem.fromUri(Uri.parse(pa[1]))), dubGen);
-                MediaSource ms = new AudioDelay.Source(new MergingMediaSource(true, true, dubPa, dubPb)); /* (the viewer's Audio delay moves the dubbed sound) */
+                String rest = url.substring(4); long kept = Long.MIN_VALUE;
+                if (rest.startsWith("@")) { int sc = rest.indexOf(';'); try { kept = Long.parseLong(rest.substring(1, sc)) * 1000; } catch (Exception x) { } rest = rest.substring(sc + 1); } /* etapa-103: the sync kept for this pair */
+                String[] pa = rest.split("\n", 2); curPa = null; dubMode = true; dubPicked = false; dubChecked = false; dubB = pa[1]; dubA = pa[0]; dubClipA = dubClipB = 0;
+                if (kept != Long.MIN_VALUE) { dubSynced = true; dubLagMs = (int) (kept / 1000); if (kept > 0) dubClipB = kept; else dubClipA = -kept; dubState = 9; changed = 1; }
+                MediaSource ms = dubSources(dubGen); /* (the viewer's Audio delay moves the dubbed sound) */
                 player.setVolume(volTarget / 100f);
                 if (startMs > 0) player.setMediaSource(ms, startMs); else player.setMediaSource(ms);
                 player.setPlayWhenReady(true); player.prepare(); cues(java.util.Collections.emptyList());

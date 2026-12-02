@@ -220,6 +220,7 @@ static void aud_fx_chips(void) {
   x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); snprintf(x->lb, 200, "%s", T("Speed")); { float sp = P.speed > 0 ? P.speed : 1; char b[16]; snprintf(b, sizeof b, "%.2gx", sp); for (char *q = b; *q; q++) if (*q == '.') *q = ','; snprintf(x->sub, 120, "%s", b); } snprintf(x->u, 1024, "fx:speed"); x->i = -104; x->on = P.speed > 0 && P.speed != 1;
 }
 static void dly_open_k(int kind);
+static void dub_rows(void); static int dub_choose(TItem *it); /* etapa-103 (player.c) */
 static int aud_fx_choose(TItem *it) {
   if (strncmp(it->u, "fx:", 3)) return 0;
   if (!strcmp(it->u, "fx:night")) { store_set("audNight", night_on() ? "off" : "on"); aud_fx_apply(); }
@@ -308,6 +309,7 @@ static void tray_data(void) {
       if (*ln) snprintf(x->lb, 200, "%s", ln); else if (ts[i].lang[0]) snprintf(x->lb, 200, "%s", ts[i].lang); else { char k[8]; snprintf(k, sizeof k, "%d", i + 1); snprintf(x->lb, 200, "%s %s", T("Audio"), k); }
       if (ts[i].name[0] && strcmp(ts[i].name, x->lb)) snprintf(x->sub, 120, "%s", ts[i].name); x->i = ts[i].idx; x->on = ts[i].idx == sel; }
     if (!n) { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 0); snprintf(x->lb, 200, "%s", T("None")); }
+    dub_rows(); /* etapa-103: the dubbed versions */
     if (!P.isTrailer) aud_fx_chips(); /* (a live channel: night mode and the boost; delay and speed are refused there below) */
   } else if (t.kind == 6) { snprintf(P.tray.title, 300, "%s", T("Channels")); /* the line-up: a card each, the one playing marked */
     for (int i = 0; i < live_lineup_n() && P.tray.n < MAXROW; i++) { const LiveCh *c = live_lineup_item(i); TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 2);
@@ -393,7 +395,8 @@ static void choose(TItem *it) {
     else if (it->ls) { const SubEntry *l = it->ls == 1 ? P.ext : P.adx; int n = it->ls == 1 ? P.nExt : P.nAdx, k = it->i; /* the row's entry (found again by its file if the list moved) */
       if (k < 0 || k >= n || strcmp(l[k].url, it->u)) for (k = 0; k < n && strcmp(l[k].url, it->u); k++) ;
       if (k < n) { set_ext_sub(it->ls, &l[k]); show_pref_sub(); } }
-  } else if (it->k == 4 && P.tray.kind == 3 && aud_fx_choose(it)) { }
+  } else if (it->k == 4 && P.tray.kind == 3 && dub_choose(it)) { }
+  else if (it->k == 4 && P.tray.kind == 3 && aud_fx_choose(it)) { }
   else if (it->k == 4 && P.tray.kind == 3 && it->i >= 1000) { int ord = it->i - 1000; /* another track converted, from here */
     { MkvAudio ma[16]; int m = mkv_audio_tracks(mkv, ma, 16); if (ord >= 0 && ord < m) show_pref_aud(ma[ord].lang, NULL); }
     if (P.dts.conv == 2 && ord != P.dts.convOrd && ord >= 0) { P.dts.convOrd = ord; P.dts.conv = 1; P.dts.convAt = video_time(); P.dts.convT0 = now_();

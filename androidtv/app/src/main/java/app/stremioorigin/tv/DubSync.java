@@ -13,12 +13,12 @@ import java.nio.ByteOrder;
    played); the answer is the time to add to the picture's moment to find the same moment in the dubbed file. */
 final class DubSync {
     static final long FAIL = Long.MIN_VALUE;
-    static volatile String why = "";
+    static volatile String why = ""; static volatile float score;
     private static final int FPS = 100; /* 10 ms frames */
 
     /* the lag in µs (the same sound is `lag` later in the dubbed file), or FAIL (why says why) */
     static long find(String picUrl, String dubUrl, long atUs, long deadlineMs) {
-        why = "";
+        why = ""; score = 0;
         long aFrom = atUs, aLen = 45_000_000L, search = 40_000_000L;
         long bFrom = Math.max(0, aFrom - search), bLen = aFrom - bFrom + aLen + search;
         float[][] a = envelope(picUrl, false, aFrom, aLen, deadlineMs); if (a == null) { why = "original: " + why; return FAIL; }
@@ -37,7 +37,8 @@ final class DubSync {
         }
         int best = 0; for (int j = 1; j < lags; j++) if (c[j] > c[best]) best = j;
         float second = 0; for (int j = 0; j < lags; j++) if (Math.abs(j - best) > FPS / 2 && c[j] > second) second = c[j];
-        long lag = bFrom + (long) best * (1_000_000L / FPS) - aFrom;
+        double frac = 0; if (best > 0 && best < lags - 1) { double y0 = c[best - 1], y1 = c[best], y2 = c[best + 1], den = y0 - 2 * y1 + y2; if (den < 0) frac = 0.5 * (y0 - y2) / den; } /* (between two frames) */
+        long lag = bFrom + (long) ((best + frac) * (1_000_000L / FPS)) - aFrom; score = c[best];
         MainActivity.log("[dub-sync] best " + String.format(java.util.Locale.ROOT, "%.3f", c[best]) + " at " + lag / 1000 + " ms, next " + String.format(java.util.Locale.ROOT, "%.3f", second));
         if (c[best] < 0.18f || c[best] < second * 1.2f) { why = String.format(java.util.Locale.ROOT, "no clear match (%.2f vs %.2f)", c[best], second); return FAIL; }
         return lag;
