@@ -57,6 +57,7 @@ VidPlaneCaps video_plane_caps(void);
 int    video_partial_plane(void);
 int    video_set_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh);
 void   video_set_surface(int w, int h);      /* the drawable's size: the plane's rectangle is read in its pixels */
+int    video_dub_lag(void);                 /* etapa-101: how far the voices were moved, ms (6 listening, 7 set, 8 not found) */
 int    video_dub_diff(void);                /* etapa-98: the dubbed file's length minus the picture's, in s */
 int    video_dub_state(void);               /* etapa-96: a "dub:" join: 0 none, 1 joined, 2 the dubbed file alone (other lengths), 3 no sound in the dubbed file */
 int    video_audio_unsupported(void);        /* 1 when the TV plays the picture but not this audio track */

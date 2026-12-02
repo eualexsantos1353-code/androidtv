@@ -1563,6 +1563,11 @@ static void dub_tick(void) {
       fprintf(stderr, "[dub] %d s apart: the next dubbed stream\n", d); snprintf(m, sizeof m, pt ? "Essa dublada tem outra velocidade. Tentando outra\xe2\x80\xa6" : "That dub doesn't match (%d s). Trying another\xe2\x80\xa6", d); toast(m, 3500, NULL); video_load(P.url); return; }
     fprintf(stderr, "[dub] lengths %d s apart: the dubbed file alone\n", d);
     snprintf(m, sizeof m, pt ? "Dublada em outra velocidade: tocando s\xc3\xb3 ela" : "Dub %d s off the picture: playing it alone", d); toast(m, 5000, NULL); return; }
+  if (st == 6) { toast(pt ? "Sincronizando a voz dublada\xe2\x80\xa6" : "Syncing the dubbed voices\xe2\x80\xa6", 3000, NULL); return; } /* etapa-101 */
+  if (st == 7) { int l = video_dub_lag(); fprintf(stderr, "[dub] voices synced: %d ms\n", l);
+    if (l > -80 && l < 80) snprintf(m, sizeof m, "%s", pt ? "Voz dublada j\xc3\xa1 estava na sincronia certa" : "The dubbed voices were already in sync");
+    else snprintf(m, sizeof m, pt ? "Voz sincronizada sozinha (%+.1f s)" : "Voices synced by themselves (%+.1f s)", l / 1000.0); toast(m, 4000, NULL); return; }
+  if (st == 8) { toast(pt ? "N\xc3\xa3o consegui sincronizar sozinho: ajuste em Atraso do \xc3\xa1udio" : "Couldn't sync by itself: use Audio delay", 5000, NULL); return; }
   if (DUB.said) return;
   if (st == 5) { DUB.said = 1; fprintf(stderr, "[dub] joined, lengths %d s apart\n", d);
     snprintf(m, sizeof m, pt ? "4K + dublado (vers\xc3\xb5" "es %d s diferentes). Voz fora? Atraso do \xc3\xa1udio" : "Picture + dub (%d s apart). Voices off? Audio delay", d); toast(m, 6000, NULL); }
