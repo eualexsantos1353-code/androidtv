@@ -1,4 +1,5 @@
 #include "core/ext.h"
+#include "core/myrows.h"
 #include "core/simkl.h"
 #include "core/anilist.h"
 #include "core/iptv.h"
@@ -174,6 +175,12 @@ void qrcard_show_ext(void) {
   ext_init(); extStart = ext_repo_count(); char url[600]; httpd_url("/ext", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o);
   o.title = "Plugins"; o.sub = T("Scan with your phone and paste the address of a plugin repository (its manifest.json)"); o.url = url;
   o.check = ext_check; o.doneTitle = T("Repository added"); o.doneSub = T("Its plugins are downloading: they show up in this list"); o.doneHold = 1.8f; o.onClose = simkl_closed; qrcard_show(&o); }
+static int rowsStart; /* etapa-104 */
+static int rows_check(void *ud) { (void)ud; myrows_tick(); return myrows_count() > rowsStart; }
+void qrcard_show_rows(void) {
+  myrows_init(); rowsStart = myrows_count(); char url[600]; httpd_url("/rows", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o); int pt = !strncmp(i18n_lang(), "pt", 2);
+  o.title = pt ? "Nova fileira" : "New row"; o.sub = pt ? "Escaneie com o celular e escolha g\xc3\xaanero, servi\xc3\xa7o, idioma e anos" : "Scan with your phone and choose genre, service, language and years"; o.url = url;
+  o.check = rows_check; o.doneTitle = pt ? "Fileira criada" : "Row made"; o.doneSub = pt ? "Ela aparece no In\xc3\xad" "cio em instantes" : "It shows on Home in a moment"; o.doneHold = 1.8f; o.onClose = simkl_closed; qrcard_show(&o); }
 void qrcard_show_simkl(void) {
   simkl_init(); char url[600]; httpd_url("/simkl", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o);
   o.title = "Simkl"; o.sub = T("Scan with your phone and paste the Client ID of your Simkl app"); o.url = url;

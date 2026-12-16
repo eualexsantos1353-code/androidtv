@@ -3,6 +3,7 @@
    row to row; switches flip with OK, choices drill in (the settings slide out to the left, the choices come in
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
 #include "core/ext.h"
+#include "core/myrows.h"
 #include "core/iptv.h"
 #include "core/live.h"
 #include "screens/settings.h"
@@ -135,8 +136,12 @@ static const Opt PROFO[] = { { "0", "Main" }, { "1", "Family" }, { "2", "Kids" }
 static const Opt CATO[] = { { "show", "Show" }, { "top", "On top" }, { "hide", "Hide" } };
 static int prof_opts(void) { set_act(&profS[0], "__prof", "Who's watching?", "Each profile with its own Stremio account, picture and name: switch, add or edit"); /* etapa-74 */
   set_s(&profS[1], "profAsk", "Ask at start", "\xe2\x80\x9cWho's watching?\xe2\x80\x9d each time the Lumen opens", OO, 2, "true"); return 2; }
+static int myrowsSeen = -1;
 static int org_opts(char area) { /* every catalog the addons give Home (or Search), as they come; the profile's choice on each */
   static CatalogDef d[MAXROWS]; int n = area == 'h' ? sb_home_defs(d, MAXROWS - 2) : sb_search_defs("a", d, MAXROWS - 2); Setting *S2 = area == 'h' ? orgHS : orgSS; int m = 0;
+  if (area == 'h') { int pt = !strncmp(i18n_lang(), "pt", 2); myrowsSeen = myrows_serial(); /* etapa-104: your own rows first: make one on the phone, OK on one removes it */
+    set_act(&S2[m++], "__myrow", pt ? "Criar uma fileira" : "Make a row", pt ? "G\xc3\xaanero, servi\xc3\xa7o (Netflix, Prime\xe2\x80\xa6), idioma, anos e nota: pelo celular" : "Genre, service, language, years and rating: from your phone");
+    for (int i = 0; i < myrows_count() && m < MAXROWS - 4; i++) { char k[32]; snprintf(k, sizeof k, "__myrowDel:%d", i); set_act(&S2[m], k, myrows_name(i), pt ? "Sua fileira \xc2\xb7 OK para remover" : "Your row \xc2\xb7 OK to remove"); S2[m].raw = 1; S2[m].danger = 1; m++; } }
   for (int i = 0; i < n && m < MAXROWS - 2; i++) { char k[32]; catorg_key(&d[i], area, k, sizeof k); int dup = 0; for (int q = 0; q < m; q++) if (!strcmp(S2[q].k, k)) dup = 1; if (dup) continue;
     Setting *s = &S2[m++]; set_s(s, k, d[i].title, "", CATO, 3, "show"); s->raw = 1; snprintf(s->ds, sizeof s->ds, "%s", !strcmp(d[i].type, "movie") ? T("Movies") : !strcmp(d[i].type, "series") ? T("Series") : d[i].type); }
   return m; }
@@ -634,6 +639,8 @@ static int key(int k) {
       if (!strcmp(op->k, "__simkl")) { qrcard_show_simkl(); return 1; }
       if (!strcmp(op->k, "__anilist")) { qrcard_show_anilist(); return 1; }
       if (!strcmp(op->k, "__ext")) { qrcard_show_ext(); return 1; } /* etapa-95 */
+      if (!strcmp(op->k, "__myrow")) { qrcard_show_rows(); return 1; } /* etapa-104 */
+      if (!strncmp(op->k, "__myrowDel:", 11)) { myrows_remove(atoi(op->k + 11)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Fileira removida" : "Row removed", 2000, NULL); return 1; }
       if (!strcmp(op->k, "__extRefresh")) { ext_refresh(); toast(!strncmp(i18n_lang(), "pt", 2) ? "Atualizando os plugins\xe2\x80\xa6" : "Updating the plugins\xe2\x80\xa6", 2000, NULL); return 1; }
       if (!strncmp(op->k, "__extRepo:", 10)) { ext_repo_remove(atoi(op->k + 10)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Reposit\xc3\xb3rio removido" : "Repository removed", 2000, NULL); return 1; }
       if (!strcmp(op->k, "__anilistOff")) { anilist_unlink(); relang(); return 1; }
@@ -654,6 +661,7 @@ static Tween catFk[32], catCk[32]; /* a category: focused / the one shown while 
 static void tick(float dt) {
   ab_tick();
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
+  if (myrowsSeen >= 0 && myrows_serial() != myrowsSeen) { org_refresh(); S.dirty = 1; } /* etapa-104 */
   if (extSeen >= 0 && ext_serial() != extSeen) { int ci = cat_ix(extS); int n = ext_opts(); if (ci >= 0) { cats[ci].n = n; if (S.cat == ci && S.idx >= n) S.idx = n - 1; } S.dirty = 1; } /* etapa-95: a repository read, added or removed */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */

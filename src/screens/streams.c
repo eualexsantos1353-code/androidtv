@@ -6,6 +6,7 @@
 #include "screens/livehub.h"
 #include "screens/player.h"
 #include "core/organize.h"
+#include "core/srcstat.h"
 void toast(const char *msg, int ms, const char *key);
 #include "screens/streams.h"
 #include <SDL2/SDL.h>
@@ -405,7 +406,9 @@ static void draw(void) {
   for (int i = 0; i < S.n; i++) { float iy = S.itemY[i], ih = S.itemH[i]; if (iy > bot) break; if (iy + ih < top && (S.headY[i] < 0 || S.headY[i] + head_h() < top)) continue;
     int g = S.itemGroup[i]; float rdy, fa = row_in(i, i - vis0, now, &rdy);
     if (fa < 1) gfx_opacity_push(fa); if (rdy > 0.01f) gfx_offset_push(0, rdy);
-    if (S.headY[i] >= 0) text_draw(S.groups[g].name, rtl ? lx - 22 : lx + 22, S.headY[i] + 26, 24, 600, WHITE_A(184), 0, LW - 44, al);
+    if (S.headY[i] >= 0) { char hn[200]; int tr, okp; double av; /* etapa-104: how this addon's streams did here, once it has a history */
+      if (srcstat_get(S.groups[g].name, &tr, &okp, &av)) snprintf(hn, sizeof hn, !strncmp(i18n_lang(), "pt", 2) ? "%s  \xc2\xb7  %d%% abrem%s" : "%s  \xc2\xb7  %d%% play%s", S.groups[g].name, okp, okp < 50 ? (!strncmp(i18n_lang(), "pt", 2) ? " (falha muito)" : " (often fails)") : ""); else snprintf(hn, sizeof hn, "%s", S.groups[g].name);
+      text_draw(hn, rtl ? lx - 22 : lx + 22, S.headY[i] + 26, 24, 600, WHITE_A(184), 0, LW - 44, al); }
     int f = S.zone == 0 && i == S.idx; float nx = f ? nudge_x(&S.nudge) : 0, ny = f ? nudge_y(&S.nudge) : 0;
     hit_add(x0, iy, LW, ih, item_focus, item_act, i, 0);
     const char *nm = S.nm[i]; const char *ds = row_desc(i); int ico = S.kind[i] != R_PLAIN;

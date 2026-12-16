@@ -34,6 +34,7 @@ static unsigned hits;
 static int (*simklFn)(const char *key);
 static int (*anilistFn)(const char *key); /* etapa-93 */
 static int (*extFn)(const char *url); /* etapa-95 */
+static int (*rowsFn)(const char *q); /* etapa-104 */
 static char *(*duoFn)(const char *path, const char *query, const char **ctype); /* etapa-83: the Duo session */
 static int (*keyFn)(const char *key), (*traktFn)(const char *key), (*mdbFn)(const char *key), (*debFn)(const char *svc, const char *key);
 static int (*iptvFn)(const char *m3u, const char *epg);
@@ -148,6 +149,27 @@ static void ext_page(Buf *b) { /* etapa-95: a Nuvio plugin repository (its manif
     "var k=document.getElementById(\"k\"),s=document.getElementById(\"s\");document.getElementById(\"b\").onclick=function(){s.textContent=\"Enviando\u2026\";var x=new XMLHttpRequest();"
     "x.open(\"GET\",location.pathname+\"/set?key=\"+encodeURIComponent(k.value.trim()));x.onload=function(){s.textContent=x.status===204?\"Pronto. A TV est\u00e1 baixando os plugins.\":\"Endere\u00e7o inv\u00e1lido\";if(x.status===204)k.value=\"\";};"
     "x.onerror=function(){s.textContent=\"N\u00e3o foi poss\u00edvel acessar a TV\";};x.send();};</script></body></html>"); }
+static void rows_page(Buf *b) { /* etapa-104: a Home row of your own (TMDB's Discover) */
+  head(b, "Fileira"); b_s(b, "<h1>Nova fileira no In\xc3\xad" "cio</h1><p>Escolha o que entra. Deixe em branco o que n\xc3\xa3o importa.</p>"
+    "<input id=\"n\" placeholder=\"Nome (ex.: Coreanos da Netflix)\" maxlength=\"60\">"
+    "<select id=\"t\"><option value=\"movie\">Filmes</option><option value=\"tv\">S\xc3\xa9ries</option></select>"
+    "<select id=\"g\"><option value=\"\">Qualquer g\xc3\xaanero</option><option value=\"28/10759\">A\xc3\xa7\xc3\xa3o</option><option value=\"12/10759\">Aventura</option><option value=\"16/16\">Anima\xc3\xa7\xc3\xa3o</option>"
+    "<option value=\"35/35\">Com\xc3\xa9" "dia</option><option value=\"80/80\">Crime</option><option value=\"99/99\">Document\xc3\xa1rio</option><option value=\"18/18\">Drama</option><option value=\"10751/10751\">Fam\xc3\xadlia</option>"
+    "<option value=\"14/10765\">Fantasia</option><option value=\"878/10765\">Fic\xc3\xa7\xc3\xa3o cient\xc3\xad" "fica</option><option value=\"27/9648\">Terror</option><option value=\"9648/9648\">Mist\xc3\xa9rio</option>"
+    "<option value=\"53/80\">Suspense</option><option value=\"10749/18\">Romance</option><option value=\"10752/10768\">Guerra</option><option value=\"37/37\">Faroeste</option></select>"
+    "<select id=\"p\"><option value=\"\">Qualquer servi\xc3\xa7o</option><option value=\"8\">Netflix</option><option value=\"119\">Prime Video</option><option value=\"337\">Disney+</option><option value=\"1899\">Max</option>"
+    "<option value=\"350\">Apple TV+</option><option value=\"307\">Globoplay</option><option value=\"531\">Paramount+</option><option value=\"283\">Crunchyroll</option></select>"
+    "<select id=\"l\"><option value=\"\">Qualquer idioma original</option><option value=\"en\">Ingl\xc3\xaas</option><option value=\"pt\">Portugu\xc3\xaas</option><option value=\"ko\">Coreano</option>"
+    "<option value=\"ja\">Japon\xc3\xaas (anime)</option><option value=\"es\">Espanhol</option><option value=\"fr\">Franc\xc3\xaas</option><option value=\"hi\">Indiano</option></select>"
+    "<input id=\"a\" inputmode=\"numeric\" placeholder=\"Do ano (ex.: 1990)\" maxlength=\"4\"><input id=\"z\" inputmode=\"numeric\" placeholder=\"At\xc3\xa9 o ano (ex.: 1999)\" maxlength=\"4\">"
+    "<select id=\"r\"><option value=\"\">Qualquer nota</option><option value=\"6\">Nota 6+</option><option value=\"7\">Nota 7+</option><option value=\"8\">Nota 8+</option></select>"
+    "<select id=\"s\"><option value=\"popularity.desc\">Mais populares</option><option value=\"vote_average.desc\">Mais bem avaliados</option><option value=\"primary_release_date.desc\">Mais novos</option></select>"
+    "<button id=\"b\">Criar fileira</button><small id=\"x\"></small><script>"
+    "function v(i){return document.getElementById(i).value.trim();}var x=document.getElementById(\"x\");document.getElementById(\"b\").onclick=function(){"
+    "if(!v(\"n\")){x.textContent=\"Dê um nome\";return;}var t=v(\"t\"),g=v(\"g\"),s=v(\"s\");if(g)g=g.split(\"/\")[t==\"tv\"?1:0];if(t==\"tv\"&&s==\"primary_release_date.desc\")s=\"first_air_date.desc\";"
+    "var q=\"n=\"+encodeURIComponent(v(\"n\"))+\"&t=\"+t+\"&g=\"+g+\"&p=\"+v(\"p\")+\"&l=\"+v(\"l\")+\"&a=\"+v(\"a\")+\"&b=\"+v(\"z\")+\"&r=\"+v(\"r\")+\"&s=\"+s;"
+    "x.textContent=\"Enviando…\";var r=new XMLHttpRequest();r.open(\"GET\",location.pathname+\"/set?\"+q);r.onload=function(){x.textContent=r.status===204?\"Pronto! Veja no Início da TV. Pode criar outra.\":\"Não deu (máximo 8 fileiras)\";};"
+    "r.onerror=function(){x.textContent=\"Não foi possível acessar a TV\";};r.send();};</script></body></html>"); }
 static void simkl_page(Buf *b) { /* Simkl: the Client ID of the user's own Simkl app */
   head(b, "Simkl"); b_s(b, "<h1>Simkl</h1><p>Em <a href=\"https://simkl.com/settings/developer/\" target=\"_blank\" rel=\"noopener\">simkl.com/settings/developer</a> crie um app (qualquer nome; redirect: urn:ietf:wg:oauth:2.0:oob) e cole o <b>Client ID</b>. Depois a TV mostra um c\xc3\xb3" "digo para digitar em simkl.com/pin.</p>"
     "<input id=\"k\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"Client ID\"><button id=\"b\">Salvar</button><small id=\"s\"></small><script>"
@@ -230,13 +252,13 @@ static void handle(int fd) {
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
     rest = target + 19;
-    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext") && strcmp(rest, "/ext/set") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set")) rest = NULL; }
+    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext") && strcmp(rest, "/ext/set") && strcmp(rest, "/rows") && strcmp(rest, "/rows/set") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set")) rest = NULL; }
   if (!rest && !strncmp(target, "/t/", 3) && strlen(target) >= 23 && !strncmp(target + 3, tok, 16) && !strncmp(target + 19, "/duo", 4)) { /* etapa-83: the Duo session's page and its calls */
     pthread_mutex_lock(&mu); char *(*fn)(const char *, const char *, const char **) = duoFn; if (!strcmp(target + 19, "/duo")) hits++; pthread_mutex_unlock(&mu);
     const char *ct = "application/json"; char *body = fn ? fn(target + 19, q ? q : "", &ct) : NULL;
     if (!body) { reply(fd, 204, NULL, NULL, 0); return; } char hd[96]; snprintf(hd, sizeof hd, "Content-Type: %s; charset=utf-8\r\nCache-Control: no-store\r\n", ct); reply(fd, 200, hd, body, strlen(body)); free(body); return; }
   if (!rest) { if (!strncmp(target, "/t/", 3) || !strcmp(target, "/")) { Buf b = { 0 }; pthread_mutex_lock(&mu); stale_page(&b); pthread_mutex_unlock(&mu); reply(fd, 404, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p); } else reply(fd, 404, NULL, NULL, 0); return; }
-  if (strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext/set") && strcmp(rest, "/iptv/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
+  if (strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext/set") && strcmp(rest, "/rows/set") && strcmp(rest, "/iptv/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
   if (!strcmp(rest, "/iptv/set")) {
     char m[2048], e[2048]; qparam(q, "m3u", m, sizeof m); qparam(q, "epg", e, sizeof e);
     pthread_mutex_lock(&mu); int (*fn)(const char *, const char *) = iptvFn; pthread_mutex_unlock(&mu);
@@ -245,6 +267,9 @@ static void handle(int fd) {
     char sv[32], key[1024]; qparam(q, "svc", sv, sizeof sv); qparam(q, "key", key, sizeof key);
     pthread_mutex_lock(&mu); int (*fn)(const char *, const char *) = debFn; pthread_mutex_unlock(&mu);
     reply(fd, fn && fn(sv, key) ? 204 : 400, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/rows/set")) { /* etapa-104 */
+    pthread_mutex_lock(&mu); int (*fn)(const char *) = rowsFn; pthread_mutex_unlock(&mu);
+    reply(fd, fn && fn(q ? q : "") ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/ext/set")) { /* etapa-95 */
     char key[800]; qparam(q, "key", key, sizeof key);
     pthread_mutex_lock(&mu); int (*fn)(const char *) = extFn; pthread_mutex_unlock(&mu);
@@ -273,7 +298,7 @@ static void handle(int fd) {
     pthread_mutex_lock(&mu); typed.seq++; snprintf(typed.text, sizeof typed.text, "%s", t); pthread_mutex_unlock(&mu);
     reply(fd, 204, NULL, NULL, 0); return; }
   Buf b = { 0 };
-  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/mdb")) mdb_page(&b); else if (!strcmp(rest, "/deb")) deb_page(&b); else if (!strcmp(rest, "/simkl")) simkl_page(&b); else if (!strcmp(rest, "/anilist")) anilist_page(&b); else if (!strcmp(rest, "/ext")) ext_page(&b); else if (!strcmp(rest, "/iptv")) iptv_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/mdb")) mdb_page(&b); else if (!strcmp(rest, "/deb")) deb_page(&b); else if (!strcmp(rest, "/simkl")) simkl_page(&b); else if (!strcmp(rest, "/anilist")) anilist_page(&b); else if (!strcmp(rest, "/ext")) ext_page(&b); else if (!strcmp(rest, "/rows")) rows_page(&b); else if (!strcmp(rest, "/iptv")) iptv_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
   reply(fd, 200, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p);
 }
 static void *conn_main(void *arg) {
@@ -370,6 +395,7 @@ void httpd_set_key_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu)
 void httpd_set_iptv_handler(int (*fn)(const char *m3u, const char *epg)) { pthread_mutex_lock(&mu); iptvFn = fn; pthread_mutex_unlock(&mu); }
 int httpd_qparam(const char *q, const char *name, char *out, size_t cap) { out[0] = 0; qparam(q, name, out, cap); return out[0] != 0; }
 void httpd_set_duo_handler(char *(*fn)(const char *, const char *, const char **)) { pthread_mutex_lock(&mu); duoFn = fn; pthread_mutex_unlock(&mu); }
+void httpd_set_rows_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); rowsFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_ext_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); extFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_anilist_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); anilistFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_simkl_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); simklFn = fn; pthread_mutex_unlock(&mu); }

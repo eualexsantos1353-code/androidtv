@@ -1120,13 +1120,19 @@ typedef struct { void (*cb)(ItemList *, char[6][128], int, void *); void *ud; } 
 static void on_sug(int st, const unsigned char *b, size_t n, void *ud) {
   SugReq *r = ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *d = js_arr(j, "d"), *x;
   ItemList *l = calloc(1, sizeof *l); l->items = calloc(16, sizeof(Item)); char names[6][128]; int nn = 0;
-  if (d) cJSON_ArrayForEach(x, d) { if (l->n >= 12) break; const char *id = js_str(x, "id", ""), *qid = js_str(x, "qid", ""); if (strncmp(id, "tt", 2)) continue;
+  Item ppl[2]; int np = 0; /* etapa-104: the people named too (an actor, a director): their page lists their films */
+  if (d) cJSON_ArrayForEach(x, d) { if (l->n >= 12) break; const char *id = js_str(x, "id", ""), *qid = js_str(x, "qid", "");
+    if (!strncmp(id, "nm", 2) && np < 2) { Item *p = &ppl[np++]; memset(p, 0, sizeof *p); copy_str(p->id, sizeof p->id, id); copy_str(p->type, sizeof p->type, "person"); copy_str(p->name, sizeof p->name, js_str(x, "l", ""));
+      const char *pi = js_str(js_obj(x, "i"), "imageUrl", NULL); if (pi) { copy_str(p->poster, sizeof p->poster, pi); char *v = strstr(p->poster, "._V1_."); if (v) { char ext[8]; copy_str(ext, sizeof ext, v + 5); snprintf(v, sizeof p->poster - (v - p->poster), "._V1_QL75_UX300_%s", ext); } }
+      copy_str(p->metaLine, sizeof p->metaLine, js_str(x, "s", "")); if (!pi) np--; continue; }
+    if (strncmp(id, "tt", 2)) continue;
     const char *type = (!strcmp(qid, "tvSeries") || !strcmp(qid, "tvMiniSeries")) ? "series" : (!strcmp(qid, "movie") || !strcmp(qid, "tvMovie") || !strcmp(qid, "tvSpecial") || !strcmp(qid, "short") || !strcmp(qid, "video")) ? "movie" : NULL; if (!type) continue;
     Item *it = &l->items[l->n++]; memset(it, 0, sizeof *it); copy_str(it->id, sizeof it->id, id); copy_str(it->type, sizeof it->type, type); copy_str(it->name, sizeof it->name, js_str(x, "l", ""));
     const char *img = js_str(js_obj(x, "i"), "imageUrl", NULL); if (img) { copy_str(it->poster, sizeof it->poster, img); char *v = strstr(it->poster, "._V1_."); if (v) { char ext[8]; copy_str(ext, sizeof ext, v + 5); snprintf(v, sizeof it->poster - (v - it->poster), "._V1_QL75_UX300_%s", ext); } }
     else snprintf(it->poster, sizeof it->poster, "https://images.metahub.space/poster/medium/%s/img", id);
     double y = js_num(x, "y", 0); if (y) snprintf(it->metaLine, sizeof it->metaLine, "%d", (int)y);
     if (nn < 6) { int dup = 0; for (int i = 0; i < nn; i++) if (!strcasecmp(names[i], it->name)) dup = 1; if (!dup) copy_str(names[nn++], 128, it->name); } }
+  for (int i = 0; i < np && l->n < 16; i++) l->items[l->n++] = ppl[i]; /* (after the titles) */
   if (!d) l->total = -1; /* no answer */
   net_json_free(j); r->cb(l, names, nn, r->ud); free(r);
 }

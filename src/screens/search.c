@@ -21,6 +21,7 @@
 #include "ui/qr.h"
 #include "core/app.h"
 #include "core/json.h"
+#include "core/store.h"
 #include <math.h>
 #include <ctype.h>
 
@@ -50,7 +51,7 @@ static struct {
      every catalog, 0.9 s after the first at most): titles staying slide to their new places, titles going fade out,
      new ones fade in from the first; late catalogs only add at the end, never reorder */
   int staged; double firstAt, swapAt; char shownQ[48];
-  ItemList coll; int collDone;                 /* TMDB's collections for the query (Harry Potter, Dune...) */
+  ItemList coll; int collDone; ItemList tm; int tmDone, tmWait; Item tmPend[6]; int tmN; /* etapa-104: TMDB's titles in the app's language */                 /* TMDB's collections for the query (Harry Potter, Dune...) */
   struct { float x0, y0; double moveAt, revealAt; } cs[SMAX]; /* each shown card: where it slides from, when its poster shows (in order) */
   struct { Item it; char pu[512]; float x, y; double goneAt; } gh[SMAX]; int ngh; /* titles leaving: a short fade where they were */
 } S;
@@ -69,7 +70,7 @@ static void type_key(int ki) {
 static void slot_xy(int i, float *x, float *y) { *x = app_rtl() ? SB_W - RIGHT_X - 236 - (i % SGC) * 272 : RIGHT_X + (i % SGC) * 272; *y = (i / SGC) * SPITCH; }
 static void card_xy(int i, float *x, float *y) { float tx, ty; slot_xy(i, &tx, &ty); if (!S.cs[i].moveAt) { *x = tx; *y = ty; return; }
   float p = (float)((app_now() - S.cs[i].moveAt) / 0.3); if (p >= 1) { S.cs[i].moveAt = 0; *x = tx; *y = ty; return; } p = 1 - powf(1 - p, 3); *x = S.cs[i].x0 + (tx - S.cs[i].x0) * p; *y = S.cs[i].y0 + (ty - S.cs[i].y0) * p; }
-static int is_coll(const Item *it) { return !strcmp(it->type, "collection"); }
+static int is_coll(const Item *it) { return !strcmp(it->type, "collection") || !strcmp(it->type, "person"); } /* (etapa-104: a person too: a page of their own, no title menu) */
 static void results_draw_state(void) {
   if (S.ri >= S.items.n) S.ri = S.items.n ? S.items.n - 1 : 0; if (S.si >= S.nsug) S.si = S.nsug ? S.nsug - 1 : 0;
   if (S.zone == 2 && !S.items.n) S.zone = 0; if (S.zone == 1 && !S.nsug) S.zone = 0;
@@ -90,7 +91,9 @@ static int notice_item(const Item *it) {
 static int build(Item *out) { int n = 0;
   #define ADD(it) do { int dup = notice_item(it); for (int d = 0; d < n; d++) if (same_title(&out[d], (it))) dup = 1; if (!dup && (it)->id[0] && n < SMAX) out[n++] = *(it); } while (0)
   for (int i = 0; i < S.coll.n && n < 2; i++) ADD(&S.coll.items[i]); /* (the collections the query names, first: what was searched for) */
-  for (int i = 0; i < S.top.n && n < SMAX; i++) ADD(&S.top.items[i]);
+  for (int i = 0; i < S.top.n && n < SMAX; i++) if (strcmp(S.top.items[i].type, "person")) ADD(&S.top.items[i]);
+  for (int i = 0; i < S.tm.n && n < SMAX; i++) ADD(&S.tm.items[i]); /* etapa-104: names in Portuguese too ("Hope: O Primeiro Impacto") */
+  for (int i = 0; i < S.top.n && n < SMAX; i++) if (!strcmp(S.top.items[i].type, "person")) ADD(&S.top.items[i]); /* the people, after the titles */
   for (int j = 0; j < 40 && n < SMAX; j++) for (int c = 0; c < S.ncat && n < SMAX; c++) if (j < S.cat[c].n) ADD(&S.cat[c].items[j]); /* the catalogs take turns */
   #undef ADD
   return n; }
@@ -107,7 +110,7 @@ static void show(Item *out, int n) { double now = app_now(); __typeof__(S.cs) nc
   S.swapAt = now; snprintf(S.shownQ, sizeof S.shownQ, "%s", S.q); }
 static void merge(void) {
   Item *out = calloc(SMAX, sizeof(Item)); int n = build(out);
-  int all = S.topDone && !S.catPending && S.collDone; for (int c = 0; c < S.ncat; c++) all = all && S.catDone[c];
+  int all = S.topDone && !S.catPending && S.collDone && S.tmDone; for (int c = 0; c < S.ncat; c++) all = all && S.catDone[c];
   if (S.staged) { char pu[512]; for (int i = 0; i < n && i < 12; i++) { sb_poster_of(&out[i], pu, sizeof pu); if (pu[0]) img_prefetch(pu, 236, 354); } /* (the posters on their way in reading order, before they show) */
     if (!(S.topDone && (all || (S.firstAt > 0 && app_now() - S.firstAt >= 0.9)))) { free(out); S.loading = 1; S.final = 0; return; }
     S.staged = 0; show(out, n); }
@@ -129,6 +132,28 @@ static void on_coll(int status, const unsigned char *body, size_t len, void *ud)
   if (it) cJSON_ArrayForEach(r, js_arr(j, "results")) { if (n >= 2) break; const char *nm = js_str(r, "name", ""), *pp = js_str(r, "poster_path", ""); int id = (int)js_num(r, "id", 0);
     if (!id || !*nm || !*pp || !words_in(S.q, nm)) continue; Item *x = &it[n++]; snprintf(x->type, sizeof x->type, "collection"); snprintf(x->id, sizeof x->id, "coll:t%d", id); snprintf(x->name, sizeof x->name, "%s", nm); snprintf(x->poster, sizeof x->poster, "https://image.tmdb.org/t/p/w342%s", pp); }
   cJSON_Delete(j); S.coll.items = it; S.coll.n = n; if (n) fprintf(stderr, "[search] %d collection(s) for the query\n", n); /* (never the words typed: the log may be shared) */ merge(); }
+/* etapa-104: TMDB's search in the app's language (titles as they are named here), each found title's IMDb id asked */
+static void tm_done(void) { itemlist_clear(&S.tm); S.tm.items = calloc(6, sizeof(Item)); if (S.tm.items) for (int i = 0; i < S.tmN; i++) if (!strncmp(S.tmPend[i].id, "tt", 2)) S.tm.items[S.tm.n++] = S.tmPend[i];
+  S.tmDone = 1; if (!S.firstAt) S.firstAt = app_now(); merge(); }
+static void on_tmx(int st, const unsigned char *b, size_t len, void *ud) { (void)len; unsigned u = (unsigned)(uintptr_t)ud; int i = (int)(u & 15); if ((u >> 4) != (S.tok & 0x0fffffff) || i >= S.tmN) return;
+  cJSON *j = st == 200 ? net_json(b) : NULL; const char *im = js_str(j, "imdb_id", ""); if (im && !strncmp(im, "tt", 2)) snprintf(S.tmPend[i].id, sizeof S.tmPend[i].id, "%s", im); net_json_free(j);
+  if (--S.tmWait == 0) tm_done(); }
+static void on_tm(int st, const unsigned char *b, size_t len, void *ud) { (void)len; if ((unsigned)(uintptr_t)ud != S.tok) return;
+  cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *r; S.tmN = 0;
+  cJSON_ArrayForEach(r, js_arr(j, "results")) { if (S.tmN >= 6) break; const char *mt = js_str(r, "media_type", ""); int tv = !strcmp(mt, "tv"); if (!tv && strcmp(mt, "movie")) continue;
+    const char *pp = js_str(r, "poster_path", ""); int id = (int)js_num(r, "id", 0); if (!*pp || !id || js_num(r, "popularity", 0) < 1.5) continue;
+    Item *x = &S.tmPend[S.tmN++]; memset(x, 0, sizeof *x); snprintf(x->id, sizeof x->id, "%d", id); snprintf(x->type, sizeof x->type, "%s", tv ? "series" : "movie");
+    snprintf(x->name, sizeof x->name, "%s", js_str(r, tv ? "name" : "title", "")); snprintf(x->poster, sizeof x->poster, "https://image.tmdb.org/t/p/w342%s", pp);
+    { const char *d = js_str(r, tv ? "first_air_date" : "release_date", ""); if (strlen(d) >= 4) snprintf(x->metaLine, sizeof x->metaLine, "%.4s", d); } }
+  net_json_free(j); S.tmWait = S.tmN; if (!S.tmN) { tm_done(); return; }
+  for (int i = 0; i < S.tmN; i++) { char pth[64]; snprintf(pth, sizeof pth, "/%s/%s/external_ids", !strcmp(S.tmPend[i].type, "series") ? "tv" : "movie", S.tmPend[i].id); S.tmPend[i].id[0] = 0;
+    if (!tmdb_request(pth, on_tmx, (void *)(uintptr_t)(((S.tok & 0x0fffffff) << 4) | (unsigned)i)) && --S.tmWait == 0) tm_done(); } }
+/* etapa-104: the last searches (the ones that led somewhere), offered while the field is empty */
+static void hist_show(void) { const cJSON *h = store_node("searchHist"), *x; S.nsug = 0; if (h) cJSON_ArrayForEach(x, h) { if (S.nsug >= 6) break; if (cJSON_IsString(x) && x->valuestring[0]) snprintf(S.sug[S.nsug++], 128, "%s", x->valuestring); } }
+static void hist_add(void) { char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++; if (strlen(p) < 2) return;
+  cJSON *h = cJSON_CreateArray(), *x; cJSON_AddItemToArray(h, cJSON_CreateString(p)); const cJSON *old = store_node("searchHist");
+  if (old) cJSON_ArrayForEach(x, old) { if (cJSON_GetArraySize(h) >= 8) break; if (cJSON_IsString(x) && strcasecmp(x->valuestring, p)) cJSON_AddItemToArray(h, cJSON_CreateString(x->valuestring)); }
+  store_set_node("searchHist", h); }
 static void on_sug(ItemList *l, char names[6][128], int nn, void *ud) {
   if ((unsigned)(uintptr_t)ud != S.tok) { if (l) itemlist_free(l); return; }
   itemlist_clear(&S.top); S.topFail = !l || l->total < 0; if (l) { S.top = *l; free(l); }
@@ -143,10 +168,11 @@ static void urlenc(const char *s, char *out, size_t cap) { size_t o = 0; for (; 
 static void live(void) {
   char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++;
   S.tok++; S.topDone = 0; S.topFail = 0; S.allFailed = 0; for (int c = 0; c < S.ncat; c++) { S.catDone[c] = 0; S.catFail[c] = 0; itemlist_clear(&S.cat[c]); } S.ncat = 0; S.drawn = 1;
-  itemlist_clear(&S.top); itemlist_clear(&S.coll); S.collDone = 1; S.firstAt = 0;
-  if (!*p) { show(calloc(1, sizeof(Item)), 0); S.nsug = 0; S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; } /* (cleared: the titles fade out where they are) */
+  itemlist_clear(&S.top); itemlist_clear(&S.coll); S.collDone = 1; S.firstAt = 0; itemlist_clear(&S.tm); S.tmDone = 1; S.tmN = 0;
+  if (!*p) { show(calloc(1, sizeof(Item)), 0); hist_show(); S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; } /* (cleared: the titles fade out where they are) */
   S.loading = 1; S.final = 0; S.staged = 1;
   sb_suggest(p, on_sug, (void *)(uintptr_t)S.tok);
+  if (strlen(p) >= 2) { char enc[200], path[400]; urlenc(p, enc, sizeof enc); snprintf(path, sizeof path, "/search/multi?query=%s&language=%s&page=1&include_adult=false", enc, i18n_lang()); if (tmdb_request(path, on_tm, (void *)(uintptr_t)S.tok)) S.tmDone = 0; } /* etapa-104 */
   if (strlen(p) >= 3) { char enc[200], path[400]; urlenc(p, enc, sizeof enc); snprintf(path, sizeof path, "/search/collection?query=%s&language=%s&page=1", enc, i18n_lang()); if (tmdb_request(path, on_coll, (void *)(uintptr_t)S.tok)) S.collDone = 0; }
   S.catAt = app_now() + 0.5; S.catPending = 1;
 }
@@ -170,7 +196,7 @@ static void phone_tick(void) {
   if (!S.seqKnown) { S.seqKnown = 1; S.seq = sq; return; } /* what was typed before this visit stays out */
   if (sq > S.seq) { S.seq = sq; S.phone = 1; app_glow_kick(); snprintf(S.q, sizeof S.q, "%.40s", t); S.livePending = 0; live(); }
 }
-static void enter(const void *p) { (void)p; S.zone = (S.zone == 2 && S.items.n) ? 2 : 0; timer_start(&S.in, 0.42f); results_draw_state(); S.typedAt = app_now() - 0.8; phone_ask(); }
+static void enter(const void *p) { (void)p; if (!S.q[0]) hist_show(); S.zone = (S.zone == 2 && S.items.n) ? 2 : 0; timer_start(&S.in, 0.42f); results_draw_state(); S.typedAt = app_now() - 0.8; phone_ask(); }
 static void kbd_stop(void);
 static void leave(void) { kbd_stop(); } /* Search keeps its query and results for when you come back (the system keyboard put away) */
 static const Item *focused(void) { return S.zone == 2 && S.ri < S.items.n && !is_coll(&S.items.items[S.ri]) ? &S.items.items[S.ri] : NULL; } /* (a collection: no title menu) */
@@ -222,7 +248,7 @@ static int key(int k) {
     else if (k == K_RIGHT) { if (c < C - 1 && S.ri < S.items.n - 1) S.ri++; }
     else if (k == K_UP) { if (r > 0) S.ri -= C; else if (S.nsug) S.zone = 1; }
     else if (k == K_DOWN) { if (S.ri + C < S.items.n) S.ri += C; else if (r < (S.items.n - 1) / C) S.ri = S.items.n - 1; }
-    else if (k == K_OK) { const Item *it = &S.items.items[S.ri]; if (is_coll(it)) { DetailParams dp; memset(&dp, 0, sizeof dp); dp.it = *it; app_go(SCR_SIM, &dp, 0); } else app_open_item(it); return 1; }
+    else if (k == K_OK) { const Item *it = &S.items.items[S.ri]; hist_add(); if (is_coll(it)) { DetailParams dp; memset(&dp, 0, sizeof dp); dp.it = *it; app_go(SCR_SIM, &dp, 0); } else app_open_item(it); return 1; }
     else if (k == K_BACK) { S.zone = 0; return 1; }
     if (z0 == S.zone && ri0 == S.ri) nudge_start(&S.nudge, k);
   }
@@ -337,7 +363,7 @@ static void draw(void) {
     if (gone && ra > 0) card_standin(it, x, y, 236, 354, 16, 0, is_coll(it) ? 44 : 0); /* (a collection: its tag stays clear) */
     else if (ra < 1) { if (gone) ph_surface(x, y, 236, 354, 16); else ph_picture(0, x, y, 236, 354, 16, WHITE_A(255)); } /* (its turn not come: the waiting surface) */
     if (ra > 0 && tex[i]) { if (ra < 1) gfx_opacity_push(ra); ph_picture(tex[i], x, y, 236, 354, 16, WHITE_A(255)); if (ra < 1) gfx_opacity_pop(); }
-    if (is_coll(it)) { const char *tg = T("Collection"); float fs = 18, tw = text_width(tg, fs, 700, 0.2f), h = 32, w = 12 + 8 + 8 + tw + 12, px = rtl ? x + 236 - 12 - w : x + 12, py = y + 354 - 12 - h; /* a collection: the app's glass tag on its poster */
+    if (is_coll(it)) { const char *tg = !strcmp(it->type, "person") ? (!strncmp(i18n_lang(), "pt", 2) ? "Pessoa" : "Person") : T("Collection"); float fs = 18, tw = text_width(tg, fs, 700, 0.2f), h = 32, w = 12 + 8 + 8 + tw + 12, px = rtl ? x + 236 - 12 - w : x + 12, py = y + 354 - 12 - h; /* a collection: the app's glass tag on its poster */
       gfx_rrect(px, py, w, h, h / 2, BLACK_A(165)); gfx_ring(px, py, w, h, h / 2, 1.2f, WHITE_A(44)); gfx_circle(px + 12 + 4, py + h / 2, 4, ACC2 | 0xff000000u); text_draw(tg, px + 12 + 8 + 8, py + (h - text_line_height(fs)) / 2, fs, 700, WHITE_A(240), 0.2f, 0, ALIGN_LEFT); }
     if (pass && hp > 0 && !is_coll(it)) hold_trace_draw(x, y, 236, 354, 16, ease_apply(EASE_IN_OUT, hp));
     lift_end(lk, x, y, 236, 354, 16);

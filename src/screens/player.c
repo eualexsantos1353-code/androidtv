@@ -52,6 +52,7 @@
 #include "screens/splash.h"
 #include "core/rating.h"
 #include "core/hproxy.h"
+#include "core/srcstat.h"
 #include "core/mp4chap.h"
 #include "core/coll.h"
 #include "core/addons.h"
@@ -164,7 +165,7 @@ static struct {
      read once as it comes (best_facts), the best fit for this TV among them all */
   struct { char vid[SB_VID]; struct { char name[96]; Stream *items; BestFacts *f; int n, st, nf, came; unsigned tok; Mo ia; } g[SRC_G]; int ng, on, bg, bi; } srcs; /* st: 0 not asked, 1 asked (or came, its streams still being read: nf of n, came set), 2 shown, 3 came empty; ia: its rows fading in as they come; bg/bi: the best fit (-1 none) */
   /* subs */ SubEntry *ext; int next_; int nExt, extLoading; char curSub[1100]; struct { int list; char addon[64], lang[24]; } pick; Cue *cues; int ncues; double subDelay; VidTrack emb[16]; int nEmb; int autoSubDone; unsigned subReq; unsigned trSubTok; int locDone;
-  int curAud; int autoAudDone; int didResume;
+  int curAud; int autoAudDone; int didResume; int srcRec; /* etapa-104: this play counted in the addon's history */
   /* sound this TV can't decode (DTS, TrueHD): when the DTS track started playing, the codecs refused on this stream (error
      200), what was said */ struct { double playAt; char bad[4][16]; int nbad, said, gaveUp, switches;
     /* the sound converted on this device (hproxy): 0 no, 1 opening, 2 playing it; the file's audio track converted, the
@@ -344,7 +345,8 @@ static void pw_tick(void) { if (!P.pw.on) return; VidState pv = video_state(); d
 static double failPos, autoNextAt; static int autoNextN; /* etapa-93: where a stream failed, and the next one tried by itself */
 static int codec_refused(void) { const char *tv = video_error(); char lab[1100]; snprintf(lab, sizeof lab, "%s %s", P.sname, P.st.filename); for (char *c = lab; *c; c++) *c = (char)tolower((unsigned char)*c);
   return (tv && (strstr(tv, "201") || strstr(tv, "203") || strstr(tv, "204") || strstr(tv, "Decoder") || strstr(tv, "decoder") || strstr(tv, "NO_EXCEEDS"))) || strstr(lab, "vc-1") || strstr(lab, "vc1") || strstr(lab, "wvc1"); }
-static void fail(const char *t) { if (live_title() && !P.isTrailer && P.open && !P.closing && live_failover(P.id, P.st.url[0] ? P.st.url : P.url)) { fprintf(stderr, "[player] %s: the channel's next stream instead\n", t); video_unload(); P.live = 0; P.quiet = 1; return; } /* a channel: another of its streams first */
+static void fail(const char *t) { if (P.open && !P.srcRec && !P.isTrailer && !live_title() && P.saddon[0] && !P.live) { P.srcRec = 1; srcstat_fail(P.saddon); } /* etapa-104: a play that never showed its picture */
+  if (live_title() && !P.isTrailer && P.open && !P.closing && live_failover(P.id, P.st.url[0] ? P.st.url : P.url)) { fprintf(stderr, "[player] %s: the channel's next stream instead\n", t); video_unload(); P.live = 0; P.quiet = 1; return; } /* a channel: another of its streams first */
   { double ft = P.started ? video_time() : 0; failPos = ft > 5 ? ft : failPos; int cr = codec_refused(); /* (read before the unload) */
     if (cr && autoNextN < 3 && !live_title() && !P.isTrailer && P.st.url[0] && strcmp(store_get("autoNextOnFail", "true"), "false")) { autoNextAt = now_() + 1.5; autoNextN++; } }
   fprintf(stderr, "[player] %s | %s %s %s\n", t, P.type, P.id, P.vid); P.failed = 1; if (live_title()) live_reach_set(P.id, -1); /* (a channel that would not play: off air) */ video_unload(); P.live = 0;
@@ -1541,6 +1543,23 @@ static struct { int on; char forUrl[SB_URL_MAX], pic[SB_URL_MAX]; Stream c[DUBN]
 void player_dub_next(const Stream *video, const Stream *dubs, int n) { DUB.on = video && dubs && n > 0; if (!DUB.on) return; if (n > DUBN) n = DUBN;
   snprintf(DUB.forUrl, sizeof DUB.forUrl, "%s", video->url); for (int i = 0; i < n; i++) DUB.c[i] = dubs[i]; DUB.n = n; DUB.cur = 0; }
 static int dub_ok(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
+/* etapa-104: the dubbed stream a title was last joined with, kept with the picture's address: played again that way
+   (Continue watching, the resume row), the join comes back by itself; "No dub" forgets it */
+static void dub_mem_key(char *k, size_t cap) { snprintf(k, cap, "%s|%s", P.id, P.vid); }
+static void dub_mem_save(const Stream *pic, const Stream *d) {
+  cJSON *all = store_node("dubMem") ? cJSON_Duplicate(store_node("dubMem"), 1) : cJSON_CreateObject(); char k[SB_ID + SB_VID + 2]; dub_mem_key(k, sizeof k);
+  cJSON_DeleteItemFromObject(all, k); cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "for", pic->url);
+  cJSON_AddStringToObject(o, "url", d->url); cJSON_AddStringToObject(o, "name", d->name); cJSON_AddStringToObject(o, "title", d->title); cJSON_AddStringToObject(o, "addon", d->addon);
+  cJSON_AddStringToObject(o, "filename", d->filename); cJSON_AddStringToObject(o, "hdrs", d->hdrs); cJSON_AddStringToObject(o, "rhdrs", d->rhdrs);
+  cJSON_AddItemToObject(all, k, o); while (cJSON_GetArraySize(all) > 30) cJSON_DeleteItemFromArray(all, 0); store_set_node("dubMem", all); }
+static void dub_mem_forget(void) { cJSON *m = store_node("dubMem"); char k[SB_ID + SB_VID + 2]; dub_mem_key(k, sizeof k); if (!m || !cJSON_GetObjectItemCaseSensitive(m, k)) return;
+  cJSON *all = cJSON_Duplicate(m, 1); cJSON_DeleteItemFromObject(all, k); store_set_node("dubMem", all); }
+static void dub_mem_recall(const Stream *s) {
+  if (DUB.on || P.isTrailer) return; const cJSON *m = store_node("dubMem"); char k[SB_ID + SB_VID + 2]; dub_mem_key(k, sizeof k); const cJSON *o = m ? cJSON_GetObjectItemCaseSensitive(m, k) : NULL;
+  if (!o || strcmp(js_str(o, "for", ""), s->url)) return;
+  Stream d; memset(&d, 0, sizeof d); snprintf(d.url, sizeof d.url, "%s", js_str(o, "url", "")); snprintf(d.name, sizeof d.name, "%s", js_str(o, "name", "")); snprintf(d.title, sizeof d.title, "%s", js_str(o, "title", ""));
+  snprintf(d.addon, sizeof d.addon, "%s", js_str(o, "addon", "")); snprintf(d.filename, sizeof d.filename, "%s", js_str(o, "filename", "")); snprintf(d.hdrs, sizeof d.hdrs, "%s", js_str(o, "hdrs", "")); snprintf(d.rhdrs, sizeof d.rhdrs, "%s", js_str(o, "rhdrs", ""));
+  if (!d.url[0]) return; fprintf(stderr, "[dub] this title was joined with a dubbed stream: again\n"); player_dub_next(s, &d, 1); }
 /* etapa-103: the sync found for this picture with this dubbed stream, kept (their addresses change, their words don't) */
 static void dub_key(int k, char *out, size_t cap) { char a[700], b[700]; sb_stream_info(&P.st, a, sizeof a); sb_stream_info(&DUB.c[k], b, sizeof b); unsigned h = 2166136261u;
   for (const char *q = P.vid; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u; for (const char *q = a; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u; h ^= 0x9e37u; for (const char *q = b; *q; q++) h = (h ^ (unsigned char)*q) * 16777619u;
@@ -1558,7 +1577,7 @@ static void dub_join(const Stream *s) { /* P.url is the picture's own (through t
   snprintf(DUB.pic, sizeof DUB.pic, "%s", P.url);
   for (DUB.cur = 0; DUB.cur < DUB.n; DUB.cur++) if (dub_url(DUB.cur)) break;
   if (DUB.cur >= DUB.n) { snprintf(P.url, sizeof P.url, "%s", DUB.pic); DUB.n = 0; return; }
-  P.autoAudDone = 1; DUB.at = now_(); } /* (the sound is the dubbed file's: never an automatic pick over it) */
+  P.autoAudDone = 1; DUB.at = now_(); dub_mem_save(s, &DUB.c[DUB.cur]); } /* (the sound is the dubbed file's: never an automatic pick over it) */
 static void dub_reload(void) { double at = video_time(); if (at > 1) P.startAt = at; P.didResume = 0; P.live = 0; DUB.seen = 0; DUB.said = 0; video_load(P.url); }
 /* etapa-103: the Audio tray: the dubbed versions to choose from, sync again, or the picture's own sound */
 static void dub_rows(void) {
@@ -1573,11 +1592,11 @@ static void dub_rows(void) {
 static int dub_choose(TItem *it) {
   if (strncmp(it->u, "dub:", 4)) return 0; int pt = !strncmp(i18n_lang(), "pt", 2);
   if (!strcmp(it->u, "dub:sync")) { video_dub_resync(); close_tray(); return 1; }
-  if (!strcmp(it->u, "dub:off")) { if (strncmp(P.url, "dub:", 4)) { close_tray(); return 1; } snprintf(P.url, sizeof P.url, "%s", DUB.pic); P.autoAudDone = 0; dub_reload(); close_tray(); toast(pt ? "Sem dublagem" : "No dub", 2000, NULL); return 1; }
+  if (!strcmp(it->u, "dub:off")) { if (strncmp(P.url, "dub:", 4)) { close_tray(); return 1; } snprintf(P.url, sizeof P.url, "%s", DUB.pic); P.autoAudDone = 0; dub_mem_forget(); dub_reload(); close_tray(); toast(pt ? "Sem dublagem" : "No dub", 2000, NULL); return 1; }
   int k = atoi(it->u + 4); if (k < 0 || k >= DUB.n) return 1;
   if (!strncmp(P.url, "dub:", 4) && k == DUB.cur) { close_tray(); return 1; }
   if (!dub_url(k)) { toast(pt ? "Essa vers\xc3\xa3o n\xc3\xa3o d\xc3\xa1 para juntar" : "That version can't be joined", 2500, NULL); return 1; }
-  DUB.cur = k; P.autoAudDone = 1; DUB.at = now_(); dub_reload(); close_tray(); return 1; }
+  DUB.cur = k; P.autoAudDone = 1; DUB.at = now_(); dub_mem_save(&P.st, &DUB.c[k]); dub_reload(); close_tray(); return 1; }
 static void dub_tick(void) {
   if (!P.open || P.closing || !DUB.at || strncmp(P.url, "dub:", 4)) return;
   int st = video_dub_state(); if (st == DUB.seen) return; DUB.seen = st; int pt = !strncmp(i18n_lang(), "pt", 2);
@@ -1644,7 +1663,7 @@ static void play_stream(const Stream *s, const char *vid, double startAt) {
   trNextN = 0;
   P.st = *s; snprintf(P.url, sizeof P.url, "%s", s->url); snprintf(P.alt, sizeof P.alt, "%s", nextAlt); nextAlt[0] = 0;
   if ((s->hdrs[0] || s->rhdrs[0]) && !strncmp(s->url, "http", 4)) { hproxy_url(s->url, s->hdrs, s->rhdrs, P.url, sizeof P.url); fprintf(stderr, "[player] the stream wants its own headers: through %s\n", P.url); } /* every request for it carries them */
-  dub_join(s); /* etapa-96 */
+  dub_mem_recall(s); dub_join(s); /* etapa-96 (etapa-104: a title joined before, joined again) */
   char info[700]; sb_stream_info(s, info, sizeof info); snprintf(P.sname, sizeof P.sname, "%s", info); snprintf(P.saddon, sizeof P.saddon, "%s", s->addon);
   if (!P.isTrailer && strcmp(P.type, "other")) sb_remember_stream(P.id, P.vid, s); /* the torrent itself, resolved again next time */
   if (!strncmp(P.url, "ytid:", 5)) { /* a YouTube video: found as the trailers are, behind the title art */
@@ -2083,7 +2102,7 @@ void player_tick(float dt) {
   if (!P.live && P.started && video_live()) { /* (P.started: this title's own stream asked for, as start_video says; before it, a picture still running is another's: Home's trailer while the best stream is chosen) */
     if (!P.liveT0) { P.liveT0 = now_(); P.steadyAt = 0; apply_aspect(); try_resume(); auto_audio(); load_emb_tracks(); }
     int steady = (video_state() == VID_PLAYING || paused()) && !video_settling(); if (!steady) P.steadyAt = 0; else if (!P.steadyAt) P.steadyAt = now_();
-    if ((P.steadyAt && now_() - P.steadyAt > (P.quiet ? 0.06 : 0.35)) || now_() - P.liveT0 > 15) { /* (a channel switched to: up at its first frames) */ P.live = 1; pg_ask(); if (live_title()) { live_reach_set(P.id, 1); live_found_keep(P.id, &P.st); } /* (a channel: it really plays; its stream kept as the one that does) */ fprintf(stderr, "[player] picture running after %.1f s\n", now_() - P.liveT0); if (resumeMsg[0]) { toast(resumeMsg, 2500, NULL); resumeMsg[0] = 0; }
+    if ((P.steadyAt && now_() - P.steadyAt > (P.quiet ? 0.06 : 0.35)) || now_() - P.liveT0 > 15) { /* (a channel switched to: up at its first frames) */ P.live = 1; pg_ask(); if (!P.srcRec && !P.isTrailer && !live_title() && P.saddon[0]) { P.srcRec = 1; srcstat_ok(P.saddon, P.liveT0 > 0 ? now_() - P.liveT0 : 0); } /* etapa-104 */ if (live_title()) { live_reach_set(P.id, 1); live_found_keep(P.id, &P.st); } /* (a channel: it really plays; its stream kept as the one that does) */ fprintf(stderr, "[player] picture running after %.1f s\n", now_() - P.liveT0); if (resumeMsg[0]) { toast(resumeMsg, 2500, NULL); resumeMsg[0] = 0; }
       { static int tr; const char *e = getenv("SB_PLAY_TRAY"); if (e && !tr) { tr = 1; open_tray(!strcmp(e, "src") ? 2 : !strcmp(e, "eps") ? 1 : !strcmp(e, "aud") ? 3 : 4); } } } } /* (development: SB_PLAY_TRAY=src|eps|aud|subs opens that tray once the picture runs, for pictures of it) */
   if (!video_live()) P.liveT0 = 0;
   if (P.live && !P.skipsAsked && dur() > 0) load_skips(); /* once the length is known: segments are checked against it */
