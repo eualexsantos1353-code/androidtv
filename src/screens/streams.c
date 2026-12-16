@@ -145,14 +145,24 @@ static int res_rank(const Stream *s) { char all[1400]; snprintf(all, sizeof all,
   return !r ? 2 : !strcmp(r, "720p") ? 5 : !strcmp(r, "1080p") ? 4 : !strcmp(r, "4K") ? 1 : 3; }
 /* etapa-99: the source itself counts as dubbed only when it says so surely and doesn't say "Original" (Right joins anyway) */
 static int v_dubbed(const Stream *v) { if (sb_stream_dub_score(v) < 2) return 0; char all[1400], l[1400]; snprintf(all, sizeof all, "%s %s", v->name, v->title); sb_plain_lower(all, l, sizeof l); return !strstr(l, "original"); }
-static int dub_partners(const Stream *v, Stream *out, int max) { /* the best dubbed streams first */
+/* etapa-105: a dubbed stream chosen by hand ("Use this sound", Right on it): the join takes it first, for this title */
+static Stream dubPin; static int dubPinOn; static char dubPinFor[SB_ID + SB_VID + 2];
+static int pin_here(void) { char k[SB_ID + SB_VID + 2]; snprintf(k, sizeof k, "%s|%s", S.id, S.vid); return dubPinOn && !strcmp(dubPinFor, k); }
+static int is_pinned(const Stream *c) { return pin_here() && !strcmp(c->url, dubPin.url); }
+static int pinnable(const Stream *c) { return c && dub_http(c) && sb_stream_dub_score(c) >= 2 && strcmp(S.type, "tv") && strcmp(S.type, "channel"); }
+static void pin_toggle(const Stream *c) { int pt = !strncmp(i18n_lang(), "pt", 2); sound_play(SND_TOGGLE);
+  if (is_pinned(c)) { dubPinOn = 0; toast(pt ? "\xc3\x81udio escolhido desmarcado: a TV volta a escolher sozinha" : "Chosen sound cleared: the TV picks by itself again", 2500, NULL); return; }
+  dubPin = *c; dubPinOn = 1; snprintf(dubPinFor, sizeof dubPinFor, "%s|%s", S.id, S.vid);
+  toast(pt ? "\xc3\x81udio escolhido. Agora \xe2\x86\x92 (ou OK) na fonte com a melhor imagem" : "Sound chosen. Now Right (or OK) on the stream with the best picture", 3500, NULL); }
+static int dub_partners(const Stream *v, Stream *out, int max) { /* the best dubbed streams first (the one chosen by hand before all) */
   if (!v || !dub_http(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return 0;
   const Stream *b[64]; int bs[64], m = 0;
   for (int g = 0; g < S.ng; g++) { if (S.groups[g].resume) continue; for (int i = 0; i < S.groups[g].n && m < 64; i++) { const Stream *c = &S.groups[g].items[i];
       if (c == v || !dub_http(c) || !strcmp(c->url, v->url)) continue; int d = sb_stream_dub_score(c); if (d < 2) continue;
       b[m] = c; bs[m++] = d * 10 + res_rank(c) + (!strcmp(c->addon, v->addon) ? 1 : 0); } }
   int n = 0; while (n < max && n < m) { int bi = n; for (int k = n + 1; k < m; k++) if (bs[k] > bs[bi]) bi = k; const Stream *t = b[n]; int ts = bs[n]; b[n] = b[bi]; bs[n] = bs[bi]; b[bi] = t; bs[bi] = ts; n++; }
-  for (int k = 0; k < n; k++) out[k] = *b[k]; return n; }
+  int o = 0; if (pin_here() && strcmp(dubPin.url, v->url) && o < max) out[o++] = dubPin;
+  for (int k = 0; k < n && o < max; k++) if (!(o && !strcmp(b[k]->url, out[0].url))) out[o++] = *b[k]; return o; }
 static const Stream *dub_partner(const Stream *v) { /* (the hint: is there one at all) */
   if (!v || !dub_http(v) || !strcmp(S.type, "tv") || !strcmp(S.type, "channel")) return NULL;
   for (int g = 0; g < S.ng; g++) { if (S.groups[g].resume) continue; for (int i = 0; i < S.groups[g].n; i++) { const Stream *c = &S.groups[g].items[i];
@@ -164,7 +174,7 @@ static void play_dub(int i) { const Stream *s = S.items[i]; int n = dub_partners
   if (!n) { nudge_start(&S.nudge, K_RIGHT); toast(!dub_http(s) ? (pt ? "Fonte torrent: a jun\xc3\xa7\xc3\xa3o s\xc3\xb3 funciona com link direto" : "A torrent: joining needs a direct link") : (pt ? "Nenhuma fonte dublada (link direto) nesta lista para juntar" : "No dubbed direct-link stream in this list to join"), 2500, NULL); return; }
   fpill_press(&S.pill); sound_play(SND_PLAY); fprintf(stderr, "[dub] %s + %d dubbed stream(s) to try\n", s->addon, n); player_dub_next(s, dubBuf, n); app_play(s, S.type, S.id, S.vid, 0); }
 static void play(int i) { const Stream *s = S.items[i]; fpill_press(&S.pill);
-  if (dubAuto() && !overP && !v_dubbed(s)) { int n = dub_partners(s, dubBuf, 5); if (n) player_dub_next(s, dubBuf, n); } /* etapa-96: Settings › Audio › Dubbed sound automatically */
+  if ((dubAuto() || (pin_here() && !is_pinned(s))) && !overP && !v_dubbed(s)) { int n = dub_partners(s, dubBuf, 5); if (n) player_dub_next(s, dubBuf, n); } /* (etapa-105: a sound chosen by hand goes with OK too) */ /* etapa-96: Settings › Audio › Dubbed sound automatically */
   if (overP && player_open()) { streams_close(0); hub_close(); player_zap_begin(); player_quiet_next(); } /* (over the picture: the switch fades through black as the channel keys do) */
   app_play(s, S.type, S.id, S.vid, 0); }
 /* the best pick's details: the row grows into a panel that hugs the stream's own words (every line as the addon wrote
@@ -219,7 +229,7 @@ static int key(int k) {
     return 1; }
   if (k == K_DOWN) { if (S.idx < S.n - 1) S.idx++; else nudge_start(&S.nudge, k); }
   else if (k == K_UP) { if (S.idx > 0) S.idx--; else if (S.nchips > 1) S.zone = 1; else if (is_ep_list()) { S.zone = 2; sound_focus(); } else nudge_start(&S.nudge, k); }
-  else if (k == K_RIGHT) { if (S.idx < S.n && !overP) play_dub(S.idx); else nudge_start(&S.nudge, k); } /* etapa-96: this picture, a dubbed sound */
+  else if (k == K_RIGHT) { if (S.idx < S.n && !overP && pinnable(S.items[S.idx]) && (v_dubbed(S.items[S.idx]) || is_pinned(S.items[S.idx]))) pin_toggle(S.items[S.idx]); else if (S.idx < S.n && !overP) play_dub(S.idx); else nudge_start(&S.nudge, k); } /* etapa-105: on a dubbed one: use its sound */ /* etapa-96: this picture, a dubbed sound */
   else if (k == K_OK) { if (S.idx < S.n && S.kind[S.idx] != R_PLAIN) { S.holding = 1; S.swelled = 0; S.holdAt = app_now(); } /* a tap plays it, held: its details */
     else if (S.idx < S.n) play(S.idx); }
   else if (k == K_LEFT || k == K_BACK) streams_close(0);
@@ -422,8 +432,9 @@ static void draw(void) {
     int nl = text_draw_wrapped(nm, tx, ty + (NM_LH - text_line_height(NM_PX)) / 2, LW - 48 - (ico ? ICO + 10 : 0) - bw, 2, NM_PX, 600, nc, 0.2f, al, NM_LH); ty += nl * NM_LH + 8;
     if (ds[0]) text_draw_wrapped(ds, rtl ? lx - 24 + nx : x0 + 24 + nx, ty + (DS_LH - text_line_height(DS_PX)) / 2, LW - 48, DS_MAX, DS_PX, 400, f ? ACC_FG : WHITE_A(204), 0, al, DS_LH);
     if (S.kind[i] == R_PLAIN && f && !overP) { float ha = (float)((now - S.restAt - 0.6) / 0.3); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* etapa-96: resting on a row with no dub: Right joins one */
-      static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = !v_dubbed(dq) && dub_partner(dq) != NULL; }
-      if (ha > 0 && dqHas) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + ih - 24 + ny, K_RIGHT, !strncmp(i18n_lang(), "pt", 2) ? "+ \xc3\x81udio dublado" : "+ Dubbed sound", col_alpha(ACC_FG, 0.85f * ha), !rtl); }
+      static const Stream *dq; static int dqHas; static unsigned dqGen; unsigned gen = (unsigned)S.total * 31u + (unsigned)S.ng; if (dq != S.items[i] || dqGen != gen) { dq = S.items[i]; dqGen = gen; dqHas = (pinnable(dq) && v_dubbed(dq)) ? 2 : (!v_dubbed(dq) && dub_partner(dq) != NULL); }
+      { int pt = !strncmp(i18n_lang(), "pt", 2), pinned = is_pinned(dq); const char *lb = pinned ? (pt ? "\xe2\x9c\x93 \xc3\x81udio escolhido" : "\xe2\x9c\x93 Chosen sound") : dqHas == 2 ? (pt ? "Usar este \xc3\xa1udio" : "Use this sound") : (pt ? "+ \xc3\x81udio dublado" : "+ Dubbed sound");
+        if (ha > 0 && (dqHas || pinned)) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + ih - 24 + ny, K_RIGHT, lb, col_alpha(ACC_FG, 0.85f * ha), !rtl); } }
     if (S.kind[i] != R_PLAIN && f) { float ha = (float)((now - S.restAt - 3) / 0.4); ha = ha < 0 ? 0 : ha > 1 ? 1 : ha; /* resting on it 3 s: how to see all of it, faint */
       if (S.holding || S.info) ha = 0;
       if (ha > 0) key_hint(rtl ? x0 + 24 + nx : x0 + LW - 24 + nx, iy + 18 + ny + NM_LH / 2, K_OK, T("Hold for details"), col_alpha(ACC_FG, 0.8f * ha), !rtl); /* the remote's OK, then what holding it does */

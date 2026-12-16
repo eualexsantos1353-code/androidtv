@@ -439,6 +439,10 @@ static void mark_watched(void) {
   else lib_set_movie_watched(l, 1);
   fprintf(stderr, "[lib] watched (%s)\n", P.ended ? "the end" : "the credits");
 }
+/* etapa-105: the TV turned off, or the app left for another: the place saved now (and sent, while the network still
+   is), as the official apps keep it; a second call within a few seconds is the same leaving */
+void player_app_leaving(void) { static double last; if (!P.open || P.closing || !P.started || now_() - last < 3) return; last = now_();
+  if (video_time() > 5) { save_progress(1); fprintf(stderr, "[player] the app is leaving: the place kept (%.0f s)\n", video_time()); } store_flush(); }
 static char resumeMsg[80];
 static void try_resume(void) {
   if (P.didResume || P.isTrailer) return; P.didResume = 1;
@@ -995,7 +999,7 @@ static void rel_stem(const char *in, char *out, size_t cap) {
   out[o] = 0; }
 static int likeness(const Stream *s) {
   char b[700]; sb_stream_info(s, b, sizeof b); const char *a = P.nx.info; int sc = 0;
-  if (P.nx.addon[0] && !strcmp(s->addon, P.nx.addon)) sc += 20;
+  if (P.nx.addon[0] && !strcmp(s->addon, P.nx.addon)) sc += 40; /* (etapa-105: the addon that played this one weighs more, as NuvioTV now does) */
   static const char *RS[5] = { "SD", "720p", "1080p", "1440p", "4K" }; const char *r1 = res_of(a), *r2 = res_of(b);
   if (*r1 && !strcmp(r1, r2)) sc += 30; else if (*r1 && *r2) { int i1 = 0, i2 = 0; for (int i = 0; i < 5; i++) { if (!strcmp(RS[i], r1)) i1 = i; if (!strcmp(RS[i], r2)) i2 = i; } sc -= 12 * abs(i1 - i2); }
   char h1[32], h2[32]; hdr_of(a, h1, sizeof h1); hdr_of(b, h2, sizeof h2); if (!strcmp(h1, h2)) sc += 12;
@@ -1029,13 +1033,26 @@ static void np_tick(void) {
   double d = dur(); if (d < 600) return;
   if (strcmp(NP.vid, P.next.vid)) { if (video_time() < d * 0.8) return; np_stop(); snprintf(NP.vid, sizeof NP.vid, "%s", P.next.vid); sb_streams(P.type, NP.vid, np_part, np_done, (void *)(uintptr_t)NP.tok); return; } /* (at 80 %: once for that episode) */
   if (NP.m && !NP.prepped) { if (mkv_key_count(NP.m) >= 4) { sp_prepare(NP.m, NP.key); NP.prepped = 1; } else if (mkv_dead(NP.m) || now_() - NP.at > 30) { mkv_close(NP.m); NP.m = NULL; } } }
+/* etapa-105: this episode joined with a dubbed sound: the next one is too, its dubbed streams gathered with the rest */
+static Stream nxDub[5]; static int nxDubSc[5], nxDubN, nxWasDub; static char nxDubAddon[96];
+static int nx_dub_ok(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
+static void nx_dub_take(const Stream *s) { if (!nxWasDub || !nx_dub_ok(s) || sb_stream_dub_score(s) < 2) return;
+  int sc = (nxDubAddon[0] && !strcmp(s->addon, nxDubAddon) ? 50 : 0) + 10; char t[400]; snprintf(t, sizeof t, "%s %s", s->name, s->title); const char *r = best_res_of(t); sc += !r ? 2 : !strcmp(r, "720p") ? 5 : !strcmp(r, "1080p") ? 4 : !strcmp(r, "4K") ? 1 : 3;
+  for (int i = 0; i < nxDubN; i++) if (!strcmp(nxDub[i].url, s->url)) return;
+  int at = nxDubN < 5 ? nxDubN : -1; if (at < 0) { int lo = 0; for (int i = 1; i < 5; i++) if (nxDubSc[i] < nxDubSc[lo]) lo = i; if (nxDubSc[lo] >= sc) return; at = lo; } else nxDubN++;
+  nxDub[at] = *s; nxDubSc[at] = sc; }
 static void nx_finish(void) {
   if (!P.nx.tok || P.nx.done) return; P.nx.done = 1; P.nx.tok = 0;
+  if (P.nx.has && nxWasDub && nxDubN && sb_stream_dub_score(&P.nx.best) < 2) { /* the best first */
+    for (int i = 0; i < nxDubN; i++) for (int k = i + 1; k < nxDubN; k++) if (nxDubSc[k] > nxDubSc[i]) { Stream t = nxDub[i]; nxDub[i] = nxDub[k]; nxDub[k] = t; int ts = nxDubSc[i]; nxDubSc[i] = nxDubSc[k]; nxDubSc[k] = ts; }
+    fprintf(stderr, "[player] next episode: joined again with a dubbed sound (%d to try)\n", nxDubN); player_dub_next(&P.nx.best, nxDub, nxDubN); }
+  nxWasDub = 0; nxDubN = 0;
   if (P.nx.has) { Stream b = P.nx.best; play_stream(&b, P.nx.vid, 0); }
   else { snprintf(closeVid, sizeof closeVid, "%s", P.nx.vid); close_player(1, 0); }
 }
 static void nx_part(StreamGroup *g, int gi, void *ud) {
   (void)gi; if (P.open && P.nx.tok && (unsigned)(uintptr_t)ud == P.nx.tok && !P.nx.done) {
+    for (int i = 0; i < g->n; i++) nx_dub_take(&g->items[i]); /* etapa-105 */
     /* etapa-93: a season pack: the next episode from the same torrent (same infoHash) before anything else */
     { char h0[48] = ""; if (!strncmp(P.nx.url, "p2p://", 6)) { const char *a = P.nx.url + 6, *e = strchr(a, '/'); if (e && e - a < 47) snprintf(h0, sizeof h0, "%.*s", (int)(e - a), a); }
       if (h0[0]) for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (!strncmp(s->url, "p2p://", 6) && !strncasecmp(s->url + 6, h0, strlen(h0)) && s->url[6 + strlen(h0)] == '/' && can_play(s)) {
@@ -1067,6 +1084,7 @@ static void next_auto(void) {
   char nv[SB_VID], info[700], url[SB_URL_MAX], addon[96], binge[96]; snprintf(nv, sizeof nv, "%s", P.next.vid); snprintf(info, sizeof info, "%s", P.sname); snprintf(url, sizeof url, "%s", P.st.url[0] ? P.st.url : P.url); snprintf(addon, sizeof addon, "%s", P.saddon); snprintf(binge, sizeof binge, "%s", P.st.binge);
   prepare(nv, 0, 0);
   snprintf(P.nx.vid, sizeof P.nx.vid, "%s", nv); snprintf(P.nx.info, sizeof P.nx.info, "%s", info); snprintf(P.nx.binge, sizeof P.nx.binge, "%s", binge); snprintf(P.nx.url, sizeof P.nx.url, "%s", url); snprintf(P.nx.addon, sizeof P.nx.addon, "%s", addon);
+  nxWasDub = !strncmp(P.url, "dub:", 4); nxDubN = 0; nxDubAddon[0] = 0; { extern const char *player_dub_addon(void); if (nxWasDub) snprintf(nxDubAddon, sizeof nxDubAddon, "%s", player_dub_addon()); } /* etapa-105 */
   set_status(T("Finding the closest source\xe2\x80\xa6")); P.nx.tok = ++nxTok; if (!P.nx.tok) P.nx.tok = ++nxTok; P.nx.until = now_() + 15;
   if (!strcmp(PL.vid, nv)) { /* etapa-93/94: asked ahead: what came is chosen from now; still asking: the same request goes on for it (a second one would wait behind the first: the addons' three slow lanes) */
     if (PL.n > 0) { StreamGroup g; memset(&g, 0, sizeof g); g.items = malloc((size_t)PL.n * sizeof(Stream)); if (g.items) { memcpy(g.items, PL.it, (size_t)PL.n * sizeof(Stream)); g.n = PL.n; nx_part(&g, 0, (void *)(uintptr_t)P.nx.tok); } }
@@ -1542,6 +1560,7 @@ void player_quiet_next(void) { quietNext = 1; }
 static struct { int on; char forUrl[SB_URL_MAX], pic[SB_URL_MAX]; Stream c[DUBN]; int n, cur; int seen, said; double at; char key[64]; } DUB; /* etapa-99: dubbed streams, tried in turn */
 void player_dub_next(const Stream *video, const Stream *dubs, int n) { DUB.on = video && dubs && n > 0; if (!DUB.on) return; if (n > DUBN) n = DUBN;
   snprintf(DUB.forUrl, sizeof DUB.forUrl, "%s", video->url); for (int i = 0; i < n; i++) DUB.c[i] = dubs[i]; DUB.n = n; DUB.cur = 0; }
+const char *player_dub_addon(void) { return DUB.n && DUB.cur < DUB.n ? DUB.c[DUB.cur].addon : ""; } /* etapa-105 */
 static int dub_ok(const Stream *s) { return s->url[0] && !s->p2p && (!strncmp(s->url, "http://", 7) || !strncmp(s->url, "https://", 8)); }
 /* etapa-104: the dubbed stream a title was last joined with, kept with the picture's address: played again that way
    (Continue watching, the resume row), the join comes back by itself; "No dub" forgets it */
@@ -1612,6 +1631,11 @@ static void dub_tick(void) {
   if (st == 7) { int l = video_dub_lag(); fprintf(stderr, "[dub] voices synced: %d ms\n", l); { char v[16]; snprintf(v, sizeof v, "%d", l); if (DUB.key[0]) store_set(DUB.key, v); } /* etapa-103: kept for the pair */
     if (l > -80 && l < 80) snprintf(m, sizeof m, "%s", pt ? "Voz dublada j\xc3\xa1 estava na sincronia certa" : "The dubbed voices were already in sync");
     else snprintf(m, sizeof m, pt ? "Voz sincronizada sozinha (%+.1f s)" : "Voices synced by themselves (%+.1f s)", l / 1000.0); toast(m, 4000, NULL); return; }
+  if (st == 10) { /* etapa-105: synced where it plays, but the two stretches disagree: the voices slide along the film */
+    int k = DUB.cur + 1; while (k < DUB.n && !dub_url(k)) k++;
+    if (k < DUB.n) { DUB.cur = k; double at = video_time(); if (at > 1) P.startAt = at; P.didResume = 0; P.live = 0; DUB.seen = 0; DUB.said = 0;
+      fprintf(stderr, "[dub] the voices would slide: the next dubbed stream\n"); toast(pt ? "Essa dublada iria sair de sincronia ao longo do filme. Tentando outra\xe2\x80\xa6" : "That dub would slide out of sync. Trying another\xe2\x80\xa6", 3500, NULL); video_load(P.url); return; }
+    toast(pt ? "Sincronizada aqui, mas a voz pode escorregar mais pra frente. Se escorregar: \xc3\x81udio \xe2\x80\xba Sincronizar de novo" : "Synced here, but the voices may slide later. If so: Audio \xe2\x80\xba Sync again", 6000, NULL); return; }
   if (st == 8) { toast(pt ? "N\xc3\xa3o consegui sincronizar sozinho: ajuste em Atraso do \xc3\xa1udio" : "Couldn't sync by itself: use Audio delay", 5000, NULL); return; }
   if (DUB.said) return;
   if (st == 5) { DUB.said = 1; fprintf(stderr, "[dub] joined, lengths %d s apart\n", d);

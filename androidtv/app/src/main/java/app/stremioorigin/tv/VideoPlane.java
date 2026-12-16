@@ -120,8 +120,13 @@ public final class VideoPlane {
         int tierMb = memMb > 0 && memMb < 1300 ? 64 : memMb < 2600 ? 128 : memMb < 4600 ? 256 : 384;
         int reserveMb = 240;   /* (the player is made once, before the film is known: room for a 4K decoder always) */
         int bufMb = freeMb < 0 ? (memMb > 0 && memMb < 1300 ? 12 : memMb < 2600 ? 32 : 64) : (int) Math.max(12, Math.min(tierMb, freeMb - reserveMb));
+        /* etapa-105 (as Stremio Origin 1.2.1): never more than 40 % of the app's Java heap: Media3 keeps the buffer as Java byte
+           arrays in that heap, far smaller than the box's RAM; a bigger buffer filled it whole during a 4K remux and the app
+           died of OutOfMemoryError (the dubbed join reads two files: the more so) */
+        long heapMb = Runtime.getRuntime().maxMemory() / (1024 * 1024); int heapCap = heapMb > 0 ? (int) Math.max(12, heapMb * 2 / 5) : bufMb;
+        if (bufMb > heapCap) bufMb = heapCap;
         int bufBytes = bufMb * 1024 * 1024;
-        MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free)");
+        MainActivity.log("[video] player buffer " + bufMb + " MB (" + memMb + " MB of RAM, " + freeMb + " MB free, Java heap " + heapMb + " MB)");
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(bufMb <= 12 ? 8000 : 15000, bufMb <= 12 ? 20000 : 50000, 1500, 3000).setTargetBufferBytes(bufBytes).setPrioritizeTimeOverSizeThresholds(false).build();
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -255,7 +260,7 @@ public final class VideoPlane {
        Both files are read together (MergingMediaSource); the picture is taken from the first, the sound from the second.
        Their lengths are compared as soon as both are known: more than 3 s apart (another cut, a PAL speed-up) and the
        dubbed file plays alone from that moment, as the two would drift apart */
-    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (another speed), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s) */
+    private static volatile int dubState; /* 0 no join, 1 joined, 2 the dubbed file alone (another speed), 3 joined but no sound found in the dubbed file, 4 gave up (no picture in 20 s), 10 synced where it plays but the voices will slide (etapa-105) */
     private static boolean dubMode, dubPicked, dubChecked; private static int dubGen; private static String dubB; private static Probe dubPa, dubPb;
     private static volatile int dubDiffS, dubLagMs; private static boolean dubSynced; private static String dubA; private static long dubClipA, dubClipB; /* etapa-103: what is cut from each file's start (µs) */
     public static int dubLag() { return dubLagMs; }
@@ -306,12 +311,16 @@ public final class VideoPlane {
             long end = System.currentTimeMillis() + 150_000;
             long l1 = DubSync.find(a, b, u1, end); float s1 = DubSync.score; String w1 = DubSync.why;
             long l2 = u2 > 0 ? DubSync.find(a, b, u2, end) : DubSync.FAIL; float s2 = DubSync.score;
-            long lag;
-            if (l1 != DubSync.FAIL && l2 != DubSync.FAIL) { lag = Math.abs(l1 - l2) <= 250_000 ? (l1 + l2) / 2 : (s1 >= s2 ? l1 : l2);
+            long lag; boolean drift = false;
+            /* etapa-105: the two stretches both sure and far apart: the voices slide along the film (another speed, or a
+               cut in between): the stretch where it plays now is taken, and the app told, so it may try another dub */
+            if (l1 != DubSync.FAIL && l2 != DubSync.FAIL && Math.abs(l1 - l2) > 400_000 && s1 > 0.25f && s2 > 0.25f) { drift = true; lag = l1;
+                MainActivity.log("[dub-sync] two stretches " + l1 / 1000 + " ms and " + l2 / 1000 + " ms apart: the voices will slide"); }
+            else if (l1 != DubSync.FAIL && l2 != DubSync.FAIL) { lag = Math.abs(l1 - l2) <= 250_000 ? (l1 + l2) / 2 : (s1 >= s2 ? l1 : l2);
                 MainActivity.log("[dub-sync] two stretches: " + l1 / 1000 + " ms and " + l2 / 1000 + " ms" + (Math.abs(l1 - l2) <= 250_000 ? " (together)" : " (apart: the surer one)")); }
             else lag = l1 != DubSync.FAIL ? l1 : l2;
             if (lag == DubSync.FAIL && DubSync.why.isEmpty()) DubSync.why = w1;
-            final long lg = lag; ui.post(() -> dubSyncApply(g, lg)); }, "dub-sync");
+            final long lg = lag; final boolean dr = drift; ui.post(() -> { dubSyncApply(g, lg); if (dr && g == dubGen && dubMode && dubState == 7) { dubState = 10; changed = 1; } }); }, "dub-sync");
         t.setPriority(Thread.MIN_PRIORITY); t.start(); }
     private static void dubSyncApply(int g, long lagUs) {
         if (g != dubGen || !dubMode || player == null) return;

@@ -750,7 +750,7 @@ static int wrap_lines(const char *utf8, float maxW, int maxLines, int px, int we
     int nc = 0, cjk = 0;
     for (int p = at + 1; p <= stop; p++) { if (p == stop || cps[p] == ' ') cand[nc++] = p; else if (brk_cjk(cps, at, p) && !cluster_cont(cps, p)) { cand[nc++] = p; cjk = 1; } }
     int fitEnd = -1; char tmp[1024];
-    (void)cjk; { /* the longest prefix that fits, found by halving (widths grow with the prefix; each try is shaped once);
+    (void)cjk; if (nc > 0) { /* etapa-105 (as Stremio Origin 1.2.1: a line starting on a '\n' read past the text and crashed) */ /* the longest prefix that fits, found by halving (widths grow with the prefix; each try is shaped once);
                    a single word wider than the line is cut by the ellipsis */
       int lo = 0, hi = nc - 1, best = -1;
       while (lo <= hi) { int mid = (lo + hi) / 2; cps_to_utf8(cps + at, cand[mid] - at, tmp, sizeof tmp);

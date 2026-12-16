@@ -38,7 +38,7 @@ static void share_start(void) {
   f_share_setopt(sh, CURLSHOPT_LOCKFUNC, share_lock); f_share_setopt(sh, CURLSHOPT_UNLOCKFUNC, share_unlock);
   f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS); f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
   unsigned ver = 0; const char *vs = "?", *ssl = "?"; if (f_version_info) { curl_version_info_data *v = f_version_info(CURLVERSION_NOW); if (v) { ver = v->version_num; vs = v->version; ssl = v->ssl_version ? v->ssl_version : "?"; } }
-  int conn = ver >= 0x074400 && f_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT) == CURLSHE_OK;
+  int conn = 0; (void)ver; /* etapa-105 (as Stremio Origin 1.2.1): never the connections: "It is not supported to share connections between multiple concurrent threads" (libcurl, CURLSHOPT_SHARE), and every worker here runs at once: shared, they crashed inside libcurl and the TLS library */
   shareH = sh; fprintf(stderr, "[net] libcurl %s (%s): one cache of TLS sessions and DNS%s for every thread\n", vs, ssl, conn ? ", and of connections," : "");
 }
 static char caPath[1024];
