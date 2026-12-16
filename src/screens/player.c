@@ -53,6 +53,7 @@
 #include "core/rating.h"
 #include "core/hproxy.h"
 #include "core/srcstat.h"
+#include "core/lchan.h"
 #include "core/mp4chap.h"
 #include "core/coll.h"
 #include "core/addons.h"
@@ -441,6 +442,7 @@ static void mark_watched(void) {
 }
 /* etapa-105: the TV turned off, or the app left for another: the place saved now (and sent, while the network still
    is), as the official apps keep it; a second call within a few seconds is the same leaving */
+const char *player_title_id(void) { return P.open && !P.closing ? P.id : ""; } /* etapa-107 */
 void player_app_leaving(void) { static double last; if (!P.open || P.closing || !P.started || now_() - last < 3) return; last = now_();
   if (video_time() > 5) { save_progress(1); fprintf(stderr, "[player] the app is leaving: the place kept (%.0f s)\n", video_time()); } store_flush(); }
 static char resumeMsg[80];
@@ -1378,6 +1380,7 @@ void player_key(int k, int down) {
     return; }
   if (multi_on() && P.mode == 0 && (k == K_LEFT || k == K_RIGHT)) { multi_audio(k == K_RIGHT ? 1 : 0); return; } /* two screens: the sound goes to the left or the right one */
   if (k == K_YELLOW && live_title() && live_catalogs() > 0 && P.mode != 6 && P.mode != 2) { hub_from_player(); return; } /* the yellow key: the channels over the picture */
+  if ((k == K_CH_UP || k == K_CH_DOWN) && !live_title() && lchan_zap(k == K_CH_UP ? 1 : -1)) return; /* etapa-107: a Lumen channel: the next one */
   if (P.mode == 6) { if (k == K_CH_UP || k == K_CH_DOWN) { live_zap(k == K_CH_UP ? 1 : -1); return; } hub_key(k); if (!hub_on()) P.mode = 0; return; } /* the hub has the keys */
   if (P.mode == 0 && live_title() && P.seekT < 0) { /* a channel: the channel keys switch (the yellow key or the Channels button: the hub), Left / Right bring the controls (nothing to seek); Down as ever */
     if ((k == K_CH_UP || k == K_CH_DOWN) && live_lineup_n() > 1) { live_zap(k == K_CH_UP ? 1 : -1); return; }

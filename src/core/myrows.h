@@ -9,5 +9,6 @@ int  myrows_count(void);
 const char *myrows_name(int i);
 int  myrows_items(int i, ItemList *out);        /* a copy of row i (0: none yet; asked, the board rebuilt when it comes) */
 void myrows_remove(int i);
+int  myrows_add_query(const char *q);           /* etapa-107: a row from the phone page's words (n=…&t=…&g=…); 1 added */
 int  myrows_serial(void);                       /* moves when a row is added or removed */
 #endif

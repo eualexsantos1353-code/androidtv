@@ -42,6 +42,7 @@ static void add_from(const char *q) {
   qget(q, "r", raw, sizeof raw); clean(raw, d.r, sizeof d.r, "."); qget(q, "s", raw, sizeof raw); clean(raw, d.s, sizeof d.s, "._");
   M.d[M.n] = d; memset(&M.R[M.n], 0, sizeof M.R[M.n]); M.n++; save(); board_invalidate();
   fprintf(stderr, "[myrows] a row added from the phone (%d now)\n", M.n); toast(!strncmp(i18n_lang(), "pt", 2) ? "Fileira criada: veja no In\xc3\xad" "cio" : "Row made: see Home", 2500, NULL); }
+int myrows_add_query(const char *q) { myrows_init(); if (M.n >= MAXMR) return 0; int n0 = M.n; add_from(q); return M.n > n0; } /* etapa-107 (the Retrospective's rows) */
 void myrows_init(void) { if (M.inited) return; M.inited = 1; const cJSON *a = store_node("myRows"), *o;
   if (a) cJSON_ArrayForEach(o, a) { if (M.n >= MAXMR) break; Def *d = &M.d[M.n++]; memset(d, 0, sizeof *d);
     snprintf(d->name, sizeof d->name, "%s", js_str(o, "n", "")); snprintf(d->t, sizeof d->t, "%s", js_str(o, "t", "movie")); snprintf(d->g, sizeof d->g, "%s", js_str(o, "g", "")); snprintf(d->p, sizeof d->p, "%s", js_str(o, "p", ""));
