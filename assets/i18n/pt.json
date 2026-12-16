@@ -1479,5 +1479,11 @@
 "Its plugins are downloading: they show up in this list": "Os plugins estão sendo baixados: eles aparecem nesta lista",
 "Dubbed sound automatically": "Áudio dublado automático",
 "A stream with no Portuguese audio takes it from a dubbed stream of the same title (Right in the list does it once)": "Uma fonte sem áudio em português pega o áudio de uma fonte dublada do mesmo título (→ na lista faz isso uma vez)",
-"Default audio language, DTS, dubbed sound, interface sounds": "Idioma do áudio, DTS, áudio dublado, sons da interface"
+"Default audio language, DTS, dubbed sound, interface sounds": "Idioma do áudio, DTS, áudio dublado, sons da interface",
+"Football & weather": "Futebol e clima",
+"Your team's live score and goals, the weather": "Placar e gols do seu time, e o clima",
+"Outside films": "Fora dos filmes",
+"Also during films": "Também nos filmes",
+"Backup": "Backup",
+"Save settings, lists and keys to your phone, or bring them back": "Guarda configurações, listas e chaves no celular, ou traz de volta"
 }

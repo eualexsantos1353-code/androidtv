@@ -1,4 +1,5 @@
 #include "core/httpd.h"
+#include "core/store.h"
 #include "core/app.h"
 #include "core/i18n.h"
 #include <stdio.h>
@@ -35,6 +36,7 @@ static int (*simklFn)(const char *key);
 static int (*anilistFn)(const char *key); /* etapa-93 */
 static int (*extFn)(const char *url); /* etapa-95 */
 static int (*rowsFn)(const char *q); /* etapa-104 */
+static int (*restoreFn)(const char *json, size_t len); /* etapa-106 */
 static char *(*duoFn)(const char *path, const char *query, const char **ctype); /* etapa-83: the Duo session */
 static int (*keyFn)(const char *key), (*traktFn)(const char *key), (*mdbFn)(const char *key), (*debFn)(const char *svc, const char *key);
 static int (*iptvFn)(const char *m3u, const char *epg);
@@ -170,6 +172,13 @@ static void rows_page(Buf *b) { /* etapa-104: a Home row of your own (TMDB's Dis
     "var q=\"n=\"+encodeURIComponent(v(\"n\"))+\"&t=\"+t+\"&g=\"+g+\"&p=\"+v(\"p\")+\"&l=\"+v(\"l\")+\"&a=\"+v(\"a\")+\"&b=\"+v(\"z\")+\"&r=\"+v(\"r\")+\"&s=\"+s;"
     "x.textContent=\"Enviando…\";var r=new XMLHttpRequest();r.open(\"GET\",location.pathname+\"/set?\"+q);r.onload=function(){x.textContent=r.status===204?\"Pronto! Veja no Início da TV. Pode criar outra.\":\"Não deu (máximo 8 fileiras)\";};"
     "r.onerror=function(){x.textContent=\"Não foi possível acessar a TV\";};r.send();};</script></body></html>"); }
+static void backup_page(Buf *b) { /* etapa-106: the app's settings, lists and keys: saved to the phone, or brought back */
+  head(b, "Backup"); b_s(b, "<h1>Backup do Lumen</h1><p>Guarda tudo: configura\xc3\xa7\xc3\xb5" "es, perfis, listas, fileiras, plugins e as chaves. Guarde o arquivo em lugar seguro (ele tem as suas chaves).</p>"
+    "<a href=\"backup/file\" download><button>Baixar o backup</button></a><h1 style=\"margin-top:28px\">Restaurar</h1><p>Escolha um arquivo de backup do Lumen. A TV troca tudo pelo que est\xc3\xa1 nele e fecha o app: \xc3\xa9 s\xc3\xb3 abrir de novo.</p>"
+    "<input id=\"f\" type=\"file\" accept=\".json,application/json\"><button id=\"r\">Restaurar na TV</button><small id=\"x\"></small><script>"
+    "var x=document.getElementById(\"x\");document.getElementById(\"r\").onclick=function(){var f=document.getElementById(\"f\").files[0];if(!f){x.textContent=\"Escolha o arquivo\";return;}"
+    "x.textContent=\"Enviando…\";var r=new XMLHttpRequest();r.open(\"POST\",location.pathname+\"/restore\");r.onload=function(){x.textContent=r.status===204?\"Restaurado! Abra o Lumen de novo na TV.\":\"Esse arquivo não é um backup do Lumen\";};"
+    "r.onerror=function(){x.textContent=\"Não foi possível acessar a TV\";};r.send(f);};</script></body></html>"); }
 static void simkl_page(Buf *b) { /* Simkl: the Client ID of the user's own Simkl app */
   head(b, "Simkl"); b_s(b, "<h1>Simkl</h1><p>Em <a href=\"https://simkl.com/settings/developer/\" target=\"_blank\" rel=\"noopener\">simkl.com/settings/developer</a> crie um app (qualquer nome; redirect: urn:ietf:wg:oauth:2.0:oob) e cole o <b>Client ID</b>. Depois a TV mostra um c\xc3\xb3" "digo para digitar em simkl.com/pin.</p>"
     "<input id=\"k\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"Client ID\"><button id=\"b\">Salvar</button><small id=\"s\"></small><script>"
@@ -246,13 +255,27 @@ static void handle(int fd) {
   while (got < MAX_REQ) { ssize_t r = recv(fd, req + got, MAX_REQ - got, 0); if (r <= 0) break; got += (size_t)r; req[got] = 0; if (strstr(req, "\r\n\r\n") || strstr(req, "\n\n")) break; }
   req[got] = 0;
   char *sp1 = strchr(req, ' '), *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
+  /* etapa-106: the backup: the app's state as a file (GET), and one sent back to restore (POST, its body read here) */
+  if (sp1 && sp2 && !strncmp(sp1 + 1, "/t/", 3) && sp2 - sp1 > 19 && !strncmp(sp1 + 4, tok, 16)) {
+    char tg[64]; snprintf(tg, sizeof tg, "%.*s", (int)(sp2 - (sp1 + 21)), sp1 + 21);
+    if (!strncmp(req, "GET ", 4) && !strcmp(tg, "backup/file")) { char pth[600]; snprintf(pth, sizeof pth, "%s/state.json", store_data_dir()); FILE *f = fopen(pth, "rb"); if (!f) { reply(fd, 404, NULL, NULL, 0); return; }
+      fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET); char *b = n > 0 && n < (16l << 20) ? malloc((size_t)n) : NULL; size_t rd = b ? fread(b, 1, (size_t)n, f) : 0; fclose(f);
+      if (!b) { reply(fd, 500, NULL, NULL, 0); return; } char dn[96]; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+      snprintf(dn, sizeof dn, "Content-Type: application/json\r\nContent-Disposition: attachment; filename=\"lumen-backup-%04d-%02d-%02d.json\"\r\n", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+      reply(fd, 200, dn, b, rd); free(b); return; }
+    if (!strncmp(req, "POST ", 5) && !strcmp(tg, "backup/restore")) { const char *cl = strcasestr(req, "content-length:"); long len = cl ? atol(cl + 15) : 0; char *hend = strstr(req, "\r\n\r\n");
+      if (!hend || len <= 0 || len > (16l << 20)) { reply(fd, 400, NULL, NULL, 0); return; }
+      char *body = malloc((size_t)len + 1); if (!body) { reply(fd, 500, NULL, NULL, 0); return; } size_t have = got - (size_t)(hend + 4 - req); if (have > (size_t)len) have = (size_t)len; memcpy(body, hend + 4, have);
+      while (have < (size_t)len) { ssize_t r = recv(fd, body + have, (size_t)len - have, 0); if (r <= 0) break; have += (size_t)r; } body[have] = 0;
+      pthread_mutex_lock(&mu); int (*fn)(const char *, size_t) = restoreFn; pthread_mutex_unlock(&mu);
+      int ok = have == (size_t)len && fn && fn(body, have); free(body); reply(fd, ok ? 204 : 400, NULL, NULL, 0); return; } }
   if (!sp1 || !sp2 || strncmp(req, "GET ", 4)) { reply(fd, 404, NULL, NULL, 0); return; }
   *sp2 = 0; char *target = sp1 + 1, *q = strchr(target, '?'); if (q) *q++ = 0;
   /* /t/<token>, then nothing, /q, /tmdb, /tmdb/set, /trakt or /trakt/set */
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
     rest = target + 19;
-    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext") && strcmp(rest, "/ext/set") && strcmp(rest, "/rows") && strcmp(rest, "/rows/set") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set")) rest = NULL; }
+    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/play") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/mdb") && strcmp(rest, "/mdb/set") && strcmp(rest, "/deb") && strcmp(rest, "/deb/set") && strcmp(rest, "/simkl") && strcmp(rest, "/simkl/set") && strcmp(rest, "/anilist") && strcmp(rest, "/anilist/set") && strcmp(rest, "/ext") && strcmp(rest, "/ext/set") && strcmp(rest, "/rows") && strcmp(rest, "/rows/set") && strcmp(rest, "/backup") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set")) rest = NULL; }
   if (!rest && !strncmp(target, "/t/", 3) && strlen(target) >= 23 && !strncmp(target + 3, tok, 16) && !strncmp(target + 19, "/duo", 4)) { /* etapa-83: the Duo session's page and its calls */
     pthread_mutex_lock(&mu); char *(*fn)(const char *, const char *, const char **) = duoFn; if (!strcmp(target + 19, "/duo")) hits++; pthread_mutex_unlock(&mu);
     const char *ct = "application/json"; char *body = fn ? fn(target + 19, q ? q : "", &ct) : NULL;
@@ -298,7 +321,7 @@ static void handle(int fd) {
     pthread_mutex_lock(&mu); typed.seq++; snprintf(typed.text, sizeof typed.text, "%s", t); pthread_mutex_unlock(&mu);
     reply(fd, 204, NULL, NULL, 0); return; }
   Buf b = { 0 };
-  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/mdb")) mdb_page(&b); else if (!strcmp(rest, "/deb")) deb_page(&b); else if (!strcmp(rest, "/simkl")) simkl_page(&b); else if (!strcmp(rest, "/anilist")) anilist_page(&b); else if (!strcmp(rest, "/ext")) ext_page(&b); else if (!strcmp(rest, "/rows")) rows_page(&b); else if (!strcmp(rest, "/iptv")) iptv_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/mdb")) mdb_page(&b); else if (!strcmp(rest, "/deb")) deb_page(&b); else if (!strcmp(rest, "/simkl")) simkl_page(&b); else if (!strcmp(rest, "/anilist")) anilist_page(&b); else if (!strcmp(rest, "/ext")) ext_page(&b); else if (!strcmp(rest, "/rows")) rows_page(&b); else if (!strcmp(rest, "/backup")) backup_page(&b); else if (!strcmp(rest, "/iptv")) iptv_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
   reply(fd, 200, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p);
 }
 static void *conn_main(void *arg) {
@@ -395,6 +418,7 @@ void httpd_set_key_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu)
 void httpd_set_iptv_handler(int (*fn)(const char *m3u, const char *epg)) { pthread_mutex_lock(&mu); iptvFn = fn; pthread_mutex_unlock(&mu); }
 int httpd_qparam(const char *q, const char *name, char *out, size_t cap) { out[0] = 0; qparam(q, name, out, cap); return out[0] != 0; }
 void httpd_set_duo_handler(char *(*fn)(const char *, const char *, const char **)) { pthread_mutex_lock(&mu); duoFn = fn; pthread_mutex_unlock(&mu); }
+void httpd_set_restore_handler(int (*fn)(const char *, size_t)) { pthread_mutex_lock(&mu); restoreFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_rows_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); rowsFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_ext_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); extFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_anilist_handler(int (*fn)(const char *)) { pthread_mutex_lock(&mu); anilistFn = fn; pthread_mutex_unlock(&mu); }

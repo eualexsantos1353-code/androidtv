@@ -22,6 +22,7 @@
 #include "core/app.h"
 #include "core/json.h"
 #include "core/store.h"
+#include "ui/sound.h"
 #include <math.h>
 #include <ctype.h>
 
@@ -39,7 +40,7 @@
 #define GRID_W (SB_W - 72 - RIGHT_X)
 static struct {
   int zone; /* 0 kb (kr -1: the bar's keyboard button), 1 sug, 2 res */ int typing; /* the system keyboard types into the field */ int kr, kc, si, ri; char q[48]; unsigned tok; int built;
-  ItemList items; char sug[6][128]; int nsug; int loading, final;
+  ItemList items; char sug[6][128]; int nsug; int loading, final; int filt, nfilt; char rawSug[6][128]; int nraw; /* etapa-106: the filter chips (All, Films, Series, People) before the suggestions */
   ItemList top, cat[NCAT]; int topDone, ncat, catDone[NCAT], topFail, catFail[NCAT], allFailed; double liveAt, catAt; int livePending, catPending;
   Tween kfx, kfy, kfw, caretX; double caretAt; int caretSeen; /* (the text cursor's glide and breath) */
   Tween sugX; Ring ring; Tween gridY; Timer1 in; Nudge nudge; int kfShown;
@@ -89,7 +90,8 @@ static int notice_item(const Item *it) {
   return has_word(it->name, NM, 6);
 }
 static int build(Item *out) { int n = 0;
-  #define ADD(it) do { int dup = notice_item(it); for (int d = 0; d < n; d++) if (same_title(&out[d], (it))) dup = 1; if (!dup && (it)->id[0] && n < SMAX) out[n++] = *(it); } while (0)
+  #define FILT_OK(it) (S.filt == 0 || (S.filt == 1 && !strcmp((it)->type, "movie")) || (S.filt == 2 && (!strcmp((it)->type, "series") || !strcmp((it)->type, "anime"))) || (S.filt == 3 && !strcmp((it)->type, "person")))
+  #define ADD(it) do { if (!FILT_OK(it)) break; int dup = notice_item(it); for (int d = 0; d < n; d++) if (same_title(&out[d], (it))) dup = 1; if (!dup && (it)->id[0] && n < SMAX) out[n++] = *(it); } while (0)
   for (int i = 0; i < S.coll.n && n < 2; i++) ADD(&S.coll.items[i]); /* (the collections the query names, first: what was searched for) */
   for (int i = 0; i < S.top.n && n < SMAX; i++) if (strcmp(S.top.items[i].type, "person")) ADD(&S.top.items[i]);
   for (int i = 0; i < S.tm.n && n < SMAX; i++) ADD(&S.tm.items[i]); /* etapa-104: names in Portuguese too ("Hope: O Primeiro Impacto") */
@@ -108,6 +110,11 @@ static void show(Item *out, int n) { double now = app_now(); __typeof__(S.cs) nc
   itemlist_clear(&S.items); S.items.items = out; S.items.n = n;
   for (int i = 0; i < n; i++) sb_poster_of(&out[i], S.pu[i], sizeof S.pu[i]);
   S.swapAt = now; snprintf(S.shownQ, sizeof S.shownQ, "%s", S.q); }
+/* etapa-106: with results on screen, the row above them starts with the filters (they only filter what came: no new search) */
+static void sug_compose(void) { if (!S.q[0]) { S.nfilt = 0; return; } int pt = !strncmp(i18n_lang(), "pt", 2); S.nsug = 0;
+  if (S.items.n || S.filt) { const char *F[4] = { pt ? "Todos" : "All", pt ? "Filmes" : "Films", pt ? "S\xc3\xa9ries" : "Series", pt ? "Pessoas" : "People" };
+    for (int i = 0; i < 4; i++) snprintf(S.sug[S.nsug++], 128, "%s", F[i]); S.nfilt = 4; } else S.nfilt = 0;
+  for (int i = 0; i < S.nraw && S.nsug < 6; i++) snprintf(S.sug[S.nsug++], 128, "%s", S.rawSug[i]); }
 static void merge(void) {
   Item *out = calloc(SMAX, sizeof(Item)); int n = build(out);
   int all = S.topDone && !S.catPending && S.collDone && S.tmDone; for (int c = 0; c < S.ncat; c++) all = all && S.catDone[c];
@@ -120,7 +127,7 @@ static void merge(void) {
   S.final = all; S.loading = !S.final;
   int failed = all && S.topFail; for (int c = 0; c < S.ncat; c++) failed = failed && S.catFail[c]; S.allFailed = failed && !n; /* every source failed: said in the hint line, never as a card */
   if (S.phone && n && SCR == SCR_SEARCH) { S.phone = 0; S.zone = 2; S.ri = 0; topNav.active = 0; } /* typed on the phone: the results take the focus */
-  results_draw_state();
+  sug_compose(); results_draw_state();
 }
 /* TMDB's collections whose name holds every word typed (two at most): a card each, opening the collection's page */
 static int words_in(const char *q, const char *name) { char l[256]; size_t i = 0; for (; name[i] && i < sizeof l - 1; i++) l[i] = (char)tolower((unsigned char)name[i]); l[i] = 0;
@@ -149,7 +156,7 @@ static void on_tm(int st, const unsigned char *b, size_t len, void *ud) { (void)
   for (int i = 0; i < S.tmN; i++) { char pth[64]; snprintf(pth, sizeof pth, "/%s/%s/external_ids", !strcmp(S.tmPend[i].type, "series") ? "tv" : "movie", S.tmPend[i].id); S.tmPend[i].id[0] = 0;
     if (!tmdb_request(pth, on_tmx, (void *)(uintptr_t)(((S.tok & 0x0fffffff) << 4) | (unsigned)i)) && --S.tmWait == 0) tm_done(); } }
 /* etapa-104: the last searches (the ones that led somewhere), offered while the field is empty */
-static void hist_show(void) { const cJSON *h = store_node("searchHist"), *x; S.nsug = 0; if (h) cJSON_ArrayForEach(x, h) { if (S.nsug >= 6) break; if (cJSON_IsString(x) && x->valuestring[0]) snprintf(S.sug[S.nsug++], 128, "%s", x->valuestring); } }
+static void hist_show(void) { const cJSON *h = store_node("searchHist"), *x; S.nsug = 0; S.nfilt = 0; if (h) cJSON_ArrayForEach(x, h) { if (S.nsug >= 6) break; if (cJSON_IsString(x) && x->valuestring[0]) snprintf(S.sug[S.nsug++], 128, "%s", x->valuestring); } }
 static void hist_add(void) { char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++; if (strlen(p) < 2) return;
   cJSON *h = cJSON_CreateArray(), *x; cJSON_AddItemToArray(h, cJSON_CreateString(p)); const cJSON *old = store_node("searchHist");
   if (old) cJSON_ArrayForEach(x, old) { if (cJSON_GetArraySize(h) >= 8) break; if (cJSON_IsString(x) && strcasecmp(x->valuestring, p)) cJSON_AddItemToArray(h, cJSON_CreateString(x->valuestring)); }
@@ -157,7 +164,7 @@ static void hist_add(void) { char q[48]; snprintf(q, sizeof q, "%s", S.q); char 
 static void on_sug(ItemList *l, char names[6][128], int nn, void *ud) {
   if ((unsigned)(uintptr_t)ud != S.tok) { if (l) itemlist_free(l); return; }
   itemlist_clear(&S.top); S.topFail = !l || l->total < 0; if (l) { S.top = *l; free(l); }
-  S.nsug = 0; for (int i = 0; i < nn && S.nsug < 6; i++) { int dup = 0; for (int k = 0; k < S.nsug; k++) if (!strcasecmp(S.sug[k], names[i])) dup = 1; if (!dup && names[i][0]) snprintf(S.sug[S.nsug++], 128, "%s", names[i]); }
+  S.nraw = 0; for (int i = 0; i < nn && S.nraw < 6; i++) { int dup = 0; for (int k = 0; k < S.nraw; k++) if (!strcasecmp(S.rawSug[k], names[i])) dup = 1; if (!dup && names[i][0]) snprintf(S.rawSug[S.nraw++], 128, "%s", names[i]); } sug_compose();
   S.topDone = 1; if (!S.firstAt) S.firstAt = app_now(); merge();
 }
 /* a catalog's answer: the query's token above, the catalog's place in the low 5 bits */
@@ -167,6 +174,7 @@ static void on_cat(ItemList *l, int cached, void *ud) { (void)cached; uintptr_t 
 static void urlenc(const char *s, char *out, size_t cap) { size_t o = 0; for (; *s && o + 4 < cap; s++) { unsigned char c = *s; if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') out[o++] = c; else o += snprintf(out + o, cap - o, "%%%02X", c); } out[o] = 0; }
 static void live(void) {
   char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++;
+  S.filt = 0; S.nraw = 0; S.nfilt = 0; /* etapa-106 */
   S.tok++; S.topDone = 0; S.topFail = 0; S.allFailed = 0; for (int c = 0; c < S.ncat; c++) { S.catDone[c] = 0; S.catFail[c] = 0; itemlist_clear(&S.cat[c]); } S.ncat = 0; S.drawn = 1;
   itemlist_clear(&S.top); itemlist_clear(&S.coll); S.collDone = 1; S.firstAt = 0; itemlist_clear(&S.tm); S.tmDone = 1; S.tmN = 0;
   if (!*p) { show(calloc(1, sizeof(Item)), 0); hist_show(); S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; } /* (cleared: the titles fade out where they are) */
@@ -239,7 +247,8 @@ static int key(int k) {
     else if (k == K_RIGHT) { if (S.si < S.nsug - 1) S.si++; }
     else if (k == K_DOWN) { if (S.items.n) { S.zone = 2; S.ri = 0; } }
     else if (k == K_UP) { topnav_focus(); return 1; }
-    else if (k == K_OK) { snprintf(S.q, sizeof S.q, "%.40s", S.sug[S.si]); S.livePending = 0; live(); }
+    else if (k == K_OK && S.si < S.nfilt) { if (S.filt != S.si) { S.filt = S.si; Item *out = calloc(SMAX, sizeof(Item)); int n = build(out); show(out, n); S.ri = 0; sound_play(SND_FILTER); } } /* etapa-106: a filter */
+    else if (k == K_OK) { snprintf(S.q, sizeof S.q, "%.40s", S.sug[S.si]); S.livePending = 0; S.filt = 0; live(); }
     else if (k == K_BACK) { S.zone = 0; return 1; }
     if (k != K_OK && z0 == S.zone && si0 == S.si) nudge_start(&S.nudge, k);
   } else {
@@ -337,7 +346,7 @@ static void draw(void) {
     float want = S.sugX.v; if (S.zone == 1) { float L = xs[S.si] + want; if (L < 0) want -= L; else if (L + ws[S.si] > GRID_W) want -= L + ws[S.si] - GRID_W; } tween_to(&S.sugX, want, 0.25f, EASE_OUT); /* the focused one whole */
     gfx_clip_push(rtl ? rx - GRID_W : rx, ry, GRID_W, 60);
     for (int i = 0; i < S.nsug; i++) { int f = act && S.zone == 1 && i == S.si; float x = rtl ? rx - xs[i] - S.sugX.v - ws[i] : rx + xs[i] + S.sugX.v, h = 20 + text_line_height(24);
-      float nx = f ? nudge_x(&S.nudge) : 0; hit_add(x, ry, ws[i], h, sug_focus, NULL, i, 0); gfx_rrect(x + nx, ry, ws[i], h, 24, f ? WHITE_A(255) : WHITE_A(18)); text_draw(S.sug[i], x + 20 + nx, ry + 10, 24, 600, f ? RGB(17, 17, 17) : WHITE_A(209), 0, ws[i] - 40, ALIGN_LEFT); }
+      float nx = f ? nudge_x(&S.nudge) : 0; hit_add(x, ry, ws[i], h, sug_focus, NULL, i, 0); gfx_rrect(x + nx, ry, ws[i], h, 24, f ? WHITE_A(255) : (i < S.nfilt && i == S.filt) ? col_alpha(ACC2, 0.55f) : WHITE_A(18)); text_draw(S.sug[i], x + 20 + nx, ry + 10, 24, 600, f ? RGB(17, 17, 17) : WHITE_A(209), 0, ws[i] - 40, ALIGN_LEFT); }
     gfx_clip_pop(); ry += 60; }
   gfx_offset_pop(); gfx_offset_push(0, 0); /* the grid: no rise, it only fades in with the screen */
   float gy = ry + 10; gfx_clip_push(rtl ? rx - GRID_W - 22 : rx - 22, gy - 8, GRID_W + 44, 828); /* (room for the focused poster to grow) */

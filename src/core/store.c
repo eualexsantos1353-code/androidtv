@@ -81,6 +81,8 @@ static void write_later(const char *path, unsigned char *own, size_t len) { /* o
 }
 static void cache_path(const char *key, char *out, size_t cap);
 void cache_write(const char *key, const unsigned char *data, size_t len) { char p[1200]; cache_path(key, p, sizeof p); unsigned char *c = malloc(len ? len : 1); memcpy(c, data, len); write_later(p, c, len); }
+/* etapa-106: a backup brought back: the whole state replaced (main thread), written at once */
+void store_replace_all(cJSON *j) { if (!j || !cJSON_IsObject(j)) return; cJSON_Delete(root); root = j; touch(); store_flush(); }
 void store_flush(void) {
   if (!dirty) return; dirty = 0;
   char *t = cJSON_PrintUnformatted(root); if (!t) return;

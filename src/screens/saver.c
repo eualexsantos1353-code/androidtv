@@ -7,6 +7,7 @@
    stays on the same pixels of the panel. */
 #include "screens/saver.h"
 #include "screens/player.h"
+#include "core/scores.h"
 #include "core/app.h"
 #include "core/i18n.h"
 #include "core/store.h"
@@ -188,6 +189,9 @@ void saver_draw(void) {
     if (ha < 1) gfx_opacity_push(ha); for (int k = 0; k < 2 && SS.hh[k]; k++) { char t[2] = { SS.hh[k], 0 }; text_draw(t, x + cell * k + cell / 2, y, 54, 300, WHITE_A(235), 0, 0, ALIGN_CENTER); } if (ha < 1) gfx_opacity_pop();
     text_draw(":", x + cell * 2 + 1, y - 3, 54, 300, WHITE_A(235), 0, 0, ALIGN_LEFT);
     if (ma < 1) gfx_opacity_push(ma); for (int k = 0; k < 2 && SS.mm[k]; k++) { char t[2] = { SS.mm[k], 0 }; text_draw(t, x + cell * 2 + wc + cell * k + cell / 2, y, 54, 300, WHITE_A(235), 0, 0, ALIGN_CENTER); } if (ma < 1) gfx_opacity_pop();
+    { char wl[160], sl[160]; float ly = low ? y - 34 : y + lh + 6; int al2 = right ? ALIGN_RIGHT : ALIGN_LEFT; float lx2 = right ? x + tw : x; /* etapa-106: the weather and your team's game, under the clock */
+      if (weather_line(wl, sizeof wl)) { text_draw(wl, lx2, ly, 24, 500, WHITE_A(210), 0, 0, al2); ly += low ? -32 : 32; }
+      if (scores_line(sl, sizeof sl)) text_draw(sl, lx2, ly, 24, 600, WHITE_A(230), 0, 0, al2); }
     gfx_opacity_pop(); }
   /* the title: its logo or its name, "year · type", and a few lines about it */
   float ia = SS.infoA.v * SS.pairInfoA.v;

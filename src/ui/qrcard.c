@@ -181,6 +181,9 @@ void qrcard_show_rows(void) {
   myrows_init(); rowsStart = myrows_count(); char url[600]; httpd_url("/rows", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o); int pt = !strncmp(i18n_lang(), "pt", 2);
   o.title = pt ? "Nova fileira" : "New row"; o.sub = pt ? "Escaneie com o celular e escolha g\xc3\xaanero, servi\xc3\xa7o, idioma e anos" : "Scan with your phone and choose genre, service, language and years"; o.url = url;
   o.check = rows_check; o.doneTitle = pt ? "Fileira criada" : "Row made"; o.doneSub = pt ? "Ela aparece no In\xc3\xad" "cio em instantes" : "It shows on Home in a moment"; o.doneHold = 1.8f; o.onClose = simkl_closed; qrcard_show(&o); }
+void qrcard_show_backup(void) { /* etapa-106 */
+  char url[600]; httpd_url("/backup", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o); int pt = !strncmp(i18n_lang(), "pt", 2);
+  o.title = "Backup"; o.sub = pt ? "Escaneie com o celular: baixe o backup ou restaure um" : "Scan with your phone: download a backup or restore one"; o.url = url; o.onClose = simkl_closed; qrcard_show(&o); }
 void qrcard_show_simkl(void) {
   simkl_init(); char url[600]; httpd_url("/simkl", url, sizeof url); QrCardOpts o; memset(&o, 0, sizeof o);
   o.title = "Simkl"; o.sub = T("Scan with your phone and paste the Client ID of your Simkl app"); o.url = url;

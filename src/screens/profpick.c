@@ -1,4 +1,6 @@
 #include "screens/profpick.h"
+#include "screens/pinpad.h"
+#include <stdint.h>
 #include "core/app.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -25,7 +27,15 @@ static Screen scr;
 int profpick_on(void) { return P.open && !P.closing; }
 static int nslots(void) { int n = prof_count(); return n + (n < PROF_N ? 1 : 0); }
 static void close_(void) { if (!P.open || P.closing) return; P.closing = 1; tween_to(&P.a, 0, 0.4f, EASE_IN_OUT); if (app_overlay == &scr) app_overlay = NULL; SDL_StopTextInput(); }
+static void go_in_now(int i);
+/* etapa-106: leaving the Kids profile for another: its PIN first, when one is set */
+static void pin_back(const char *pin, void *ud) { int i = (int)(intptr_t)ud; if (!pin[0]) return;
+  if (!kids_pin_ok(pin)) { sound_play(SND_HOLD); toast(!strncmp(i18n_lang(), "pt", 2) ? "PIN errado" : "Wrong PIN", 2000, NULL); return; } go_in_now(i); }
 static void go_in(int i) {
+  if (i != prof_cur() && prof_kid(-1) && !prof_kid(i) && kids_pin_set()) { int pt = !strncmp(i18n_lang(), "pt", 2);
+    pinpad_open(pt ? "PIN para sair do perfil infantil" : "PIN to leave the Kids profile", prof_name(i), pin_back, (void *)(intptr_t)i); return; }
+  go_in_now(i); }
+static void go_in_now(int i) {
   int was = prof_cur(); if (i == was && sb_signed_in()) { close_(); return; }
   int ok = prof_switch(i); sound_play(SND_START); close_();
   board_invalidate(); topNav.idx = NAV_HOME;

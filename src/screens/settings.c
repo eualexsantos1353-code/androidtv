@@ -4,6 +4,8 @@
    from the right); the accent blobs drift behind (app.c, shared with Search); a key-hint bar at the bottom. */
 #include "core/ext.h"
 #include "core/myrows.h"
+#include "core/scores.h"
+#include "screens/pinpad.h"
 #include "core/iptv.h"
 #include "core/live.h"
 #include "screens/settings.h"
@@ -90,11 +92,11 @@ static const Opt BGS[] = { { "0", "None" }, { "1", "Solid" }, { ".6", "Transpare
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt SS_OPTS[] = { { "0", "Off" }, { "1", "1 min" }, { "2", "2 min" }, { "5", "5 min" }, { "10", "10 min" } };
 static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "graphite", "Graphite" } };
-#define NCAT 17
+#define NCAT 18
 #define MAXROWS 48
-static Setting profS[2], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
+static Setting profS[3], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
 static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[5], lookS[14], langS[44], langOpt, keyS[20], extS[90], traktS[6], addonS[40], acctS[1], supS[10];
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[5], lookS[14], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -135,7 +137,9 @@ static void set_act(Setting *s, const char *k, const char *lb, const char *ds) {
 static const Opt PROFO[] = { { "0", "Main" }, { "1", "Family" }, { "2", "Kids" } };
 static const Opt CATO[] = { { "show", "Show" }, { "top", "On top" }, { "hide", "Hide" } };
 static int prof_opts(void) { set_act(&profS[0], "__prof", "Who's watching?", "Each profile with its own Stremio account, picture and name: switch, add or edit"); /* etapa-74 */
-  set_s(&profS[1], "profAsk", "Ask at start", "\xe2\x80\x9cWho's watching?\xe2\x80\x9d each time the Lumen opens", OO, 2, "true"); return 2; }
+  set_s(&profS[1], "profAsk", "Ask at start", "\xe2\x80\x9cWho's watching?\xe2\x80\x9d each time the Lumen opens", OO, 2, "true");
+  { int pt = !strncmp(i18n_lang(), "pt", 2), on = kids_pin_set(); set_act(&profS[2], "__kidspin", on ? (pt ? "Remover o PIN do perfil infantil" : "Remove the Kids profile PIN") : (pt ? "PIN do perfil infantil" : "Kids profile PIN"), pt ? "Pedido para sair do perfil infantil" : "Asked to leave the Kids profile"); profS[2].raw = 1; } /* etapa-106 */
+  return 3; }
 static int myrowsSeen = -1;
 static int org_opts(char area) { /* every catalog the addons give Home (or Search), as they come; the profile's choice on each */
   static CatalogDef d[MAXROWS]; int n = area == 'h' ? sb_home_defs(d, MAXROWS - 2) : sb_search_defs("a", d, MAXROWS - 2); Setting *S2 = area == 'h' ? orgHS : orgSS; int m = 0;
@@ -201,6 +205,13 @@ static int ext_opts(void) { /* etapa-95: Settings › Plugins: add a repository,
       e->langs[0] ? " \xc2\xb7 " : "", e->langs, e->ready ? "" : (pt ? " \xc2\xb7 c\xc3\xb3" "digo n\xc3\xa3o baixado" : " \xc2\xb7 code not downloaded"), er[0] ? " \xc2\xb7 " : "", er);
     set_s(&extS[n++], k, e->name, ds, OO, 2, e->defOn ? "true" : "false"); }
   return n; }
+static int ball_opts(void) { /* etapa-106: your team's games and the weather */
+  int pt = !strncmp(i18n_lang(), "pt", 2); Setting *s = &ballS[0];
+  set_s(s, "myTeam", pt ? "Meu time" : "My team", pt ? "Gols e placar ao vivo do seu time (Brasileir\xc3\xa3o, Copa do Brasil, Libertadores, Sul-Americana)" : "Your team's live score and goals", NULL, 0, "");
+  { int n = 0; s->dyn[n].v = ""; s->dyn[n].lb = pt ? "Nenhum" : "None"; n++; for (int i = 0; i < scores_team_count() && n < 40; i++) { snprintf(s->dynS[n], 64, "%s", scores_team_id(i)); s->dyn[n].v = s->dynS[n]; s->dyn[n].lb = scores_team_name(i); n++; } s->opts = s->dyn; s->nopts = n; s->raw = 1; }
+  { static const Opt NO[] = { { "out", "Outside films" }, { "always", "Also during films" }, { "off", "Off" } }; set_s(&ballS[1], "teamNotify", pt ? "Avisos de gol" : "Goal notices", pt ? "Come\xc3\xa7o, cada gol e o fim do jogo" : "Kick-off, every goal and full time", NO, 3, "out"); }
+  set_s(&ballS[2], "weatherOn", pt ? "Clima" : "Weather", pt ? "A temperatura de onde voc\xc3\xaa est\xc3\xa1, na prote\xc3\xa7\xc3\xa3o de tela" : "The weather where you are, on the screensaver", OO, 2, "true");
+  return 3; }
 static int keys_opts(void) {
   int n = 0; tmdbOn = tmdb_has_key(); traktOn = trakt_has_key();
   if (!tmdb_builtin()) set_act(&keyS[n++], "__tmdb", "Titles and descriptions", tmdbOn ? "In the app\xe2\x80\x99s language, from TMDB. OK to change the key" : "Only in English. OK to add a TMDB key from your phone");
@@ -267,6 +278,7 @@ static int about_opts(void) {
   { Setting *s = &supS[n++]; set_act(s, "__check", T("Check for updates"), ""); s->raw = 1; } /* (its answer comes as a toast) */
   set_act(&supS[n++], "__roleta", "Roulette", "Can't decide? Spin the roulette");
   set_act(&supS[n++], "__logs", "Share logs", "");
+  set_act(&supS[n++], "__backup", "Backup", "Save settings, lists and keys to your phone, or bring them back"); /* etapa-106 */
   set_act(&supS[n++], "__discord", "Join our Discord", ""); /* Discord's mark beside it; OK: a card with its code (before the support row: that one takes the room left) */
   if (welcome_support_url()[0]) set_act(&supS[n++], "__support", "Support the project / Request a feature", "Your support keeps it going, and feature requests are welcome there. A star helps others find it"); /* its codes in view (sized as if last) */
   set_s(&supS[n++], "nerdStats", "Stats for nerds", "", OO, 2, "false"); /* under it: the list scrolls to it */
@@ -379,7 +391,7 @@ static void build(void) {
     s->opts = s->dyn; s->nopts = n; }
   memset(advS, 0, sizeof advS); int nl = lang_opts(), nk = keys_opts(), na = addon_opts(), nadv = adv_opts();
   set_act(&acctS[0], "__logout", "Log out", ""); /* (who it is: the card above it) */
-  int nab = about_opts(); int nx = ext_opts(); int np = prof_opts(), noh = org_opts('h'), nos = org_opts('s'), nsf = sf_opts();
+  int nab = about_opts(); int nx = ext_opts(); int nball = ball_opts(); int np = prof_opts(), noh = org_opts('h'), nos = org_opts('s'), nsf = sf_opts();
   /* grouped by task: what you watch, what the screens look like, account and system; Log out on its own, last */
   Cat c[NCAT] = { /* etapa-89: four groups: Watch, Screens, Account, System (Advanced and Log out last) */
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
@@ -387,6 +399,7 @@ static void build(void) {
     { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 15, 0 },
     { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 5, 0 },
     { "Watch", "Filter streams", "set_sf", "Only 4K, only dubbed, no cinema copies", NULL, sfS, nsf, 0 },
+    { "Screens", "Football & weather", "set_look", "Your team's live score and goals, the weather", NULL, ballS, nball, 0 }, /* etapa-106 */
     { "Screens", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 12, 0 },
     { "Screens", "Language", "set_lang", "The language of the app", NULL, langS, nl, 0 },
     { "Screens", "Organize Home", "set_orgh", "Put rows on top or hide them", NULL, orgHS, noh, 0 },
@@ -640,6 +653,8 @@ static int key(int k) {
       if (!strcmp(op->k, "__anilist")) { qrcard_show_anilist(); return 1; }
       if (!strcmp(op->k, "__ext")) { qrcard_show_ext(); return 1; } /* etapa-95 */
       if (!strcmp(op->k, "__myrow")) { qrcard_show_rows(); return 1; } /* etapa-104 */
+      if (!strcmp(op->k, "__backup")) { qrcard_show_backup(); return 1; } /* etapa-106 */
+      if (!strcmp(op->k, "__kidspin")) { if (prof_kid(-1) && kids_pin_set()) { toast(!strncmp(i18n_lang(), "pt", 2) ? "Troque para outro perfil para mudar o PIN" : "Switch to another profile to change the PIN", 2500, NULL); return 1; } kids_pin_setup(); { int ci = cat_ix(profS); if (ci >= 0) cats[ci].n = prof_opts(); } S.dirty = 1; return 1; } /* etapa-106 */
       if (!strncmp(op->k, "__myrowDel:", 11)) { myrows_remove(atoi(op->k + 11)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Fileira removida" : "Row removed", 2000, NULL); return 1; }
       if (!strcmp(op->k, "__extRefresh")) { ext_refresh(); toast(!strncmp(i18n_lang(), "pt", 2) ? "Atualizando os plugins\xe2\x80\xa6" : "Updating the plugins\xe2\x80\xa6", 2000, NULL); return 1; }
       if (!strncmp(op->k, "__extRepo:", 10)) { ext_repo_remove(atoi(op->k + 10)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Reposit\xc3\xb3rio removido" : "Repository removed", 2000, NULL); return 1; }
@@ -661,6 +676,7 @@ static Tween catFk[32], catCk[32]; /* a category: focused / the one shown while 
 static void tick(float dt) {
   ab_tick();
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
+  if (ballS[0].nopts && ballS[0].nopts - 1 != scores_team_count()) { ball_opts(); S.dirty = 1; } /* etapa-106: the teams came */
   if (myrowsSeen >= 0 && myrows_serial() != myrowsSeen) { org_refresh(); S.dirty = 1; } /* etapa-104 */
   if (extSeen >= 0 && ext_serial() != extSeen) { int ci = cat_ix(extS); int n = ext_opts(); if (ci >= 0) { cats[ci].n = n; if (S.cat == ci && S.idx >= n) S.idx = n - 1; } S.dirty = 1; } /* etapa-95: a repository read, added or removed */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
