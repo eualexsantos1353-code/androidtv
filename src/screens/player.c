@@ -1857,7 +1857,7 @@ static int closeNext, closeSim, closeArt; static double closeAt, closeT0; /* clo
 static void close_player(int goNext, int goSim) {
   if (!P.open || P.closing) return; multi_stop(); if (bestTok) { best_choose_cancel(bestTok); bestTok = 0; } P.closing = 1; ps_hold(0); sp_verify_reset(); np_stop(); NP.vid[0] = 0; /* (the next episode's pictures made so far: kept) */ /* (a lighter copy not taken yet: it reads on freely, nothing plays) */ closeArt = !P.live && P.artA.v > 0.999f; closeT0 = now_(); sx_begin_quick(0); /* the player's logo moves back to the page */ closeNext = goNext; closeSim = goSim; P.ssOn = 0; P.nx.tok = 0; P.sk.tok = 0;
   { double d = dur(), t = video_time(); int fin = d > 600 && (P.ended || t / d >= 0.85);
-    if (!P.live && !P.isTrailer && fin && !live_title() && !strncmp(P.id, "tt", 2)) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "type", P.type); cJSON_AddStringToObject(o, "id", P.id); cJSON_AddStringToObject(o, "name", P.name); store_set_node("becauseOf", o); extern void because_changed(void); because_changed(); } /* etapa-87: Home's "Because you watched" */
+    if (!P.live && !P.isTrailer && fin && !live_title() && !strncmp(P.id, "tt", 2)) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "type", P.type); cJSON_AddStringToObject(o, "id", P.id); cJSON_AddStringToObject(o, "name", P.name); store_set_node("becauseOf", o); extern void because_changed(void); because_changed(); extern void foryou_seed(const char *, const char *, const char *); foryou_seed(P.type, P.id, P.name); } /* etapa-87: Home's "Because you watched" */
     if (!P.live && !P.isTrailer && fin && !strcmp(P.type, "movie") && d > 1200) { Item it = lib_item(); diaryWant = 1; diaryIt = it; }
     else if (!P.live && !P.isTrailer && fin && !strcmp(P.type, "series") && P.season > 0) { /* etapa-83: a season's last episode: the season's stars */
       int last = 0; const cJSON *v; cJSON_ArrayForEach(v, js_arr(P.meta, "videos")) if ((int)js_num(v, "season", -1) == P.season) { int e = (int)js_num(v, "episode", js_num(v, "number", 0)); if (e > last) last = e; }
@@ -2056,7 +2056,25 @@ void player_away(int behind) {
   if (!behind) { if (awayHold && P.open && !P.closing && paused()) show_osd(1); awayHold = 0; return; }
   if (!P.open || P.closing) return;
   awayHold = 1; if (!paused() && video_state() == VID_PLAYING) { video_pause(); save_progress(1); fprintf(stderr, "[player] behind another app: paused at %.0f s\n", video_time()); } }
+/* etapa-110: time watched, per profile: today, this week, ever (store "watchStats"; written once a minute and on close) */
+static double wsAcc; static int wsProf = -1;
+static void wstats_flush(void) {
+  if (wsAcc < 1 || wsProf < 0) { wsAcc = 0; return; }
+  char key[8], day[16], wk[16]; snprintf(key, sizeof key, "p%d", wsProf); time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(day, sizeof day, "%Y-%m-%d", &tm); strftime(wk, sizeof wk, "%G-W%V", &tm);
+  cJSON *all = cJSON_Duplicate(store_node("watchStats"), 1); if (!all || !cJSON_IsObject(all)) { cJSON_Delete(all); all = cJSON_CreateObject(); }
+  cJSON *o = cJSON_GetObjectItem(all, key); if (!o) o = cJSON_AddObjectToObject(all, key);
+  double today = strcmp(js_str(o, "day", ""), day) ? 0 : js_num(o, "today", 0), week = strcmp(js_str(o, "wk", ""), wk) ? 0 : js_num(o, "week", 0), tot = js_num(o, "total", 0);
+  cJSON_DeleteItemFromObject(o, "day"); cJSON_DeleteItemFromObject(o, "wk"); cJSON_DeleteItemFromObject(o, "today"); cJSON_DeleteItemFromObject(o, "week"); cJSON_DeleteItemFromObject(o, "total");
+  cJSON_AddStringToObject(o, "day", day); cJSON_AddStringToObject(o, "wk", wk); cJSON_AddNumberToObject(o, "today", today + wsAcc); cJSON_AddNumberToObject(o, "week", week + wsAcc); cJSON_AddNumberToObject(o, "total", tot + wsAcc);
+  store_set_node("watchStats", all); wsAcc = 0;
+}
+static void wstats_tick(float dt) {
+  static double at; int on = P.open && !P.closing && !P.isTrailer && video_state() == VID_PLAYING;
+  if (on) { int pr = prof_cur(); if (pr != wsProf) { wstats_flush(); wsProf = pr; } if (dt > 0 && dt < 1) wsAcc += dt; }
+  if (wsAcc > 0 && (now_() - at > 60 || !P.open)) { at = now_(); wstats_flush(); }
+}
 void player_tick(float dt) {
+  wstats_tick(dt);
   if (awayHold && (!P.open || P.closing)) awayHold = 0;
   if (awayHold && video_state() == VID_PLAYING) { extern int app_behind(void); if (app_behind()) { video_pause(); save_progress(1); fprintf(stderr, "[player] behind another app: held as it started\n"); } }
   if (P.open) lx_tick(dt);

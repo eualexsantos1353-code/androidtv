@@ -8,6 +8,7 @@
 #include "ui/xline.h"
 #include "screens/board.h"
 #include "core/because.h"
+#include "core/foryou.h"
 #include "ui/strip.h"
 #include "screens/btrailer.h"
 #include "screens/roleta.h"
@@ -172,6 +173,7 @@ static void board_cw_row(Board *b, const KeptRow *kp, int nk) {
   ItemList up; if (notify_upcoming(&up) > 0) { Row *r = row_add(b, "Upcoming episodes", 1, 0); if (r) { r->items = up; r->hidden = 0; } else itemlist_clear(&up); } else closing_row(b, kp, nk, "Upcoming episodes", 1, 0); /* the library's series airing in the next two weeks */
   if (b->kind == 0) { ItemList wl; if (later_items(&wl) > 0) { Row *r = row_add(b, "Watch later", 0, 0); if (r) { r->items = wl; r->hidden = 0; } else itemlist_clear(&wl); } else closing_row(b, kp, nk, "Watch later", 0, 0); } /* etapa-72 */
   if (b->kind == 0) board_roleta_row(b);
+  if (b->kind == 0) { ItemList fy; char ft[64]; if (foryou_items(&fy, ft, sizeof ft) > 0) { Row *r = row_add(b, "For you", 0, 0); if (r) { r->items = fy; r->hidden = 0; } else itemlist_clear(&fy); } } /* etapa-110 */
   if (b->kind == 0) { ItemList bc; char bt[260]; if (because_items(&bc, bt, sizeof bt) > 0) { Row *r = row_add(b, bt, 0, 0); if (r) { r->items = bc; r->hidden = 0; } else itemlist_clear(&bc); } } /* etapa-87: Because you watched */
   if (b->kind == 0 && strcmp(store_get("lchanRow", "true"), "false")) { ItemList cl; if (lchan_items(&cl) > 0) { Row *r = row_add(b, !strncmp(i18n_lang(), "pt", 2) ? "Canais do Lumen" : "Lumen channels", 0, 0); if (r) { r->items = cl; r->hidden = 0; } else itemlist_clear(&cl); } } /* etapa-107 */
   if (b->kind == 0) for (int mi = 0; mi < myrows_count(); mi++) { ItemList ml; if (myrows_items(mi, &ml) > 0) { Row *r = row_add(b, myrows_name(mi), 0, 0); if (r) { r->items = ml; r->hidden = 0; } else itemlist_clear(&ml); } } /* etapa-104: your own rows */

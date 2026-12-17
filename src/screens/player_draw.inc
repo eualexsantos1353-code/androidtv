@@ -557,7 +557,7 @@ static void draw_tray(void) {
   PG.tray = P.tray.kind > 0 && P.tray.openA.v > 0.5f; PG.x = x; PG.y = y; PG.w = W; PG.h = H;
   float sc = P.tray.open.v; gfx_opacity_push(P.tray.openA.v); gfx_scale_push(sc, sc, P.tray.ox, P.tray.oy);
   gfx_shadow(x, y + 14, W, H, 28, 56, BLACK_A(150)); /* the tray lifts off the picture */
-  gfx_rrect_v(x, y, W, H, 28, RGBA(32, 28, 48, 252), RGBA(14, 12, 22, 252)); /* (nearly opaque: on some TVs the 204 let a bright picture through and the white rows vanished) */
+  { int ga = strcmp(store_get("trayGlass", "false"), "true") ? 252 : 178; gfx_rrect_v(x, y, W, H, 28, RGBA(32, 28, 48, ga), RGBA(14, 12, 22, ga)); } /* etapa-110: see-through when asked (the film through it) */ /* (nearly opaque: on some TVs the 204 let a bright picture through and the white rows vanished) */
   { gfx_clip_push(x, y, W, 96); gfx_rrect_v(x, y, W, 96, 28, WHITE_A(15), WHITE_A(0)); gfx_clip_pop(); } /* a soft sheen along the top */
   gfx_ring(x, y, W, H, 28, 1, WHITE_A(26)); gfx_ring(x + 1, y + 1, W - 2, H - 2, 27, 1, WHITE_A(9));
   gfx_offset_push(nudge_x(&P.nudge) * (P.mode == 2), nudge_y(&P.nudge) * (P.mode == 2));

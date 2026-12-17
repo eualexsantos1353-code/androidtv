@@ -95,8 +95,8 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "F
 #define NCAT 18
 #define MAXROWS 128 /* etapa-108: 48 left the later catalogs out of Organize Home */
 static Setting profS[3], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
-static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[8], lookS[14], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[10];
+static Setting advS[6], liveRowOpt, playerOpt, glassOpt, trayOpt; /* etapa-89: Advanced: the IPTV list */
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[8], lookS[15], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[12];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -279,6 +279,12 @@ static int about_opts(void) {
   set_act(&supS[n++], "__roleta", "Roulette", "Can't decide? Spin the roulette");
   set_act(&supS[n++], "__logs", "Share logs", "");
   set_act(&supS[n++], "__backup", "Backup", "Save settings, lists and keys to your phone, or bring them back"); /* etapa-106 */
+  { const cJSON *o = NULL; char key[8]; snprintf(key, sizeof key, "p%d", prof_cur()); o = cJSON_GetObjectItem(store_node("watchStats"), key); /* etapa-110 */
+    if (o && js_num(o, "total", 0) >= 60) { char day[16], wk[16]; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); strftime(day, sizeof day, "%Y-%m-%d", &tm); strftime(wk, sizeof wk, "%G-W%V", &tm);
+      double v[3] = { strcmp(js_str(o, "day", ""), day) ? 0 : js_num(o, "today", 0), strcmp(js_str(o, "wk", ""), wk) ? 0 : js_num(o, "week", 0), js_num(o, "total", 0) }; char f[3][24];
+      for (int i = 0; i < 3; i++) { int m = (int)(v[i] / 60), h = m / 60; m %= 60; if (h) snprintf(f[i], sizeof f[i], "%dh%02d", h, m); else snprintf(f[i], sizeof f[i], "%d min", m); }
+      static char line[160]; snprintf(line, sizeof line, "%s %s  ·  %s %s  ·  %s %s", T("Today"), f[0], T("This week"), f[1], T("In all"), f[2]);
+      Setting *s = &supS[n++]; set_act(s, "__stats", T("Time watched on this profile"), line); s->raw = 1; } }
   { int nd = best_dead_count(); if (nd) { char c[16]; snprintf(c, sizeof c, "%d", nd); Setting *s = &supS[n++]; set_act(s, "__deadclr", T1("Clear dead links ({n})", "n", c), T("The links you marked dead show up again")); s->raw = 1; } } /* etapa-109 */
   set_act(&supS[n++], "__discord", "Join our Discord", ""); /* Discord's mark beside it; OK: a card with its code (before the support row: that one takes the room left) */
   if (welcome_support_url()[0]) set_act(&supS[n++], "__support", "Support the project / Request a feature", "Your support keeps it going, and feature requests are welcome there. A star helps others find it"); /* its codes in view (sized as if last) */
@@ -303,7 +309,8 @@ static void play_layout(void) {
     if (strcmp(store_get("seekPreviews", "true"), "false")) seekS[n++] = playBase[11]; } /* (and, while they are on, waiting for them first) */
   set_count(seekS, n);
   set_s(&glassOpt, "glassPanels", "Frosted glass panels", "The side panels and cards show the page behind them, blurred. Off: solid", OO, 2, "true"); /* etapa-93 */
-  n = 11; lookS[n++] = glassOpt; lookS[n++] = playBase[3]; /* etapa-89: (Live TV on Home went to Advanced) */ if (on) lookS[n++] = playBase[6]; set_count(lookS, n);
+  set_s(&trayOpt, "trayGlass", "See-through player menus", "Audio, subtitles and sources over the picture, the film showing through", OO, 2, "false"); /* etapa-110 */
+  n = 11; lookS[n++] = glassOpt; lookS[n++] = trayOpt; lookS[n++] = playBase[3]; /* etapa-89: (Live TV on Home went to Advanced) */ if (on) lookS[n++] = playBase[6]; set_count(lookS, n);
   set_count(traktS, trakt_opts());
   set_count(supS, about_opts());
 }
@@ -660,6 +667,7 @@ static int key(int k) {
       if (!strcmp(op->k, "__ext")) { qrcard_show_ext(); return 1; } /* etapa-95 */
       if (!strcmp(op->k, "__myrow")) { qrcard_show_rows(); return 1; } /* etapa-104 */
       if (!strcmp(op->k, "__backup")) { qrcard_show_backup(); return 1; } /* etapa-106 */
+      if (!strcmp(op->k, "__stats")) return 1; /* etapa-110: (a line to read) */
       if (!strcmp(op->k, "__deadclr")) { best_dead_clear(); sound_play(SND_TOGGLE); toast(T("Dead links cleared"), 2000, NULL); aboutSeen = 0; set_count(supS, about_opts()); if (S.idx >= cats[S.cat].n) S.idx = cats[S.cat].n - 1; S.dirty = 1; return 1; } /* etapa-109 */
       if (!strcmp(op->k, "__kidspin")) { if (prof_kid(-1) && kids_pin_set()) { toast(!strncmp(i18n_lang(), "pt", 2) ? "Troque para outro perfil para mudar o PIN" : "Switch to another profile to change the PIN", 2500, NULL); return 1; } kids_pin_setup(); { int ci = cat_ix(profS); if (ci >= 0) cats[ci].n = prof_opts(); } S.dirty = 1; return 1; } /* etapa-106 */
       if (!strncmp(op->k, "__myrowDel:", 11)) { myrows_remove(atoi(op->k + 11)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Fileira removida" : "Row removed", 2000, NULL); return 1; }
