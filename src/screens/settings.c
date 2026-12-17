@@ -385,8 +385,8 @@ static void build(void) {
   set_s(&lookS[5], "uiZoom", "Text size", "The words everywhere in the app, bigger. Restart the app to apply", ZOOMO, 4, "100");
   set_s(&lookS[4], "uiRes", "Picture quality", "Restart the app to apply. High (1440p) is for 4K TVs and can slow the app down", RESO, 3, "full");
   set_s(&lookS[3], "spoilers", "Spoilers", "", SPOILO, 3, "off"); /* the episodes not watched yet: their stills blurred, and their descriptions too if asked */
-  { static const Opt TH[] = { { "lumen", "Lumen (purple)" }, { "night", "Night blue" }, { "cinema", "Cinema red" }, { "forest", "Forest green" }, { "gold", "Gold" }, { "graphite", "Graphite" } }; /* etapa-73 */
-    set_s(&lookS[8], "theme", "Theme", "The page\xe2\x80\x99s colour and an accent that goes with it", TH, 6, "lumen"); }
+  { static const Opt TH[] = { { "lumen", "Lumen (purple)" }, { "night", "Night blue" }, { "cinema", "Cinema red" }, { "forest", "Forest green" }, { "gold", "Gold" }, { "graphite", "Graphite" }, { "amoled", "AMOLED (pure black)" } }; /* etapa-73 */
+    set_s(&lookS[8], "theme", "Theme", "The page\xe2\x80\x99s colour and an accent that goes with it", TH, 7, "lumen"); }
   set_s(&lookS[6], "bgMotion", "Living backdrop", "The picture behind Home moves very slowly, as if alive", OO, 2, "true"); /* etapa-79 */
   set_s(&lookS[9], "seasonal", "Seasonal themes", "Snow in December, fireworks at New Year, confetti at Carnival, leaves at Halloween", OO, 2, "true");
   set_s(&lookS[10], "posterFly", "Poster opening", "Opening a title, its poster grows from the card into the page", OO, 2, "true");
