@@ -28,8 +28,8 @@ void toast(const char *msg, int ms, const char *key);
 #include "core/stremio.h"
 #include "core/json.h"
 
-#define MAXG 24
-#define MAXITEMS 151
+#define MAXG 72        /* etapa-108: 24 cut every addon after the 23rd (44 on the account) */
+#define MAXITEMS 301
 #define PER_ADDON 150  /* an addon's own chip lists this many of its streams (40 before: an aggregator's later ones were never seen) */
 #define PER_ALL 40     /* "All" takes this many from each addon, as before: one big addon never fills it */
 #define STORE_MAX 1000 /* streams kept for the sheet in all, each about 6.6 KB: a pile of big addons stays within a few MB */
@@ -72,8 +72,9 @@ static int was_seen(const Stream *s) { for (int i = 0; i < S.nseen; i++) if (S.s
 static void rebuild(void) {
   const Stream *sel = S.idx < S.n ? S.items[S.idx] : NULL; int selKind = S.idx < S.n ? S.kind[S.idx] : 0; double now = app_now();
   int n = 0; double nw[MAXITEMS];
+  int perAll = PER_ALL; { int ne = 0; for (int g = 0; g < S.ng; g++) if (S.groups[g].n && !S.groups[g].resume) ne++; if (ne && (MAXITEMS - 2) / ne < perAll) perAll = (MAXITEMS - 2) / ne; if (perAll < 3) perAll = 3; } /* etapa-108: every addon gets its share of "All" */
   for (int g = 0; g < S.ng && n < MAXITEMS - 1; g++) { if (!S.groups[g].n) continue; if (S.filter >= 0 && g != S.filter) continue;
-    int lim = S.filter >= 0 || S.groups[g].n < PER_ALL ? S.groups[g].n : PER_ALL;
+    int lim = S.filter >= 0 || S.groups[g].n < perAll ? S.groups[g].n : perAll;
     for (int i = 0; i < lim && n < MAXITEMS - 1; i++) { const Stream *s = &S.groups[g].items[i]; S.items[n] = s; S.itemGroup[n] = g; S.kind[n] = S.groups[g].resume ? R_RESUME : R_PLAIN;
       nw[n] = was_seen(s) ? 0 : now; n++; } } /* rows new to the list fade in (never pop) */
   /* best stream on: the pick for this TV right after the resume row */
@@ -91,7 +92,8 @@ static void rebuild(void) {
 static void add(const Stream *arr, int n, int gIdx, const char *gName, int resume) {
   if (gIdx >= MAXG) return; Group *g = &S.groups[gIdx]; if (gIdx >= S.ng) S.ng = gIdx + 1; if (!g->name[0]) snprintf(g->name, sizeof g->name, "%s", gName ? gName : T("Addon")); g->resume = resume;
   int kept = 0; for (int i = 0; i < S.ng; i++) kept += S.groups[i].n;
-  int k = n < PER_ADDON - g->n ? n : PER_ADDON - g->n; if (k > STORE_MAX - kept) k = STORE_MAX - kept; if (k > 0) { g->items = realloc(g->items, (g->n + k) * sizeof *g->items); memcpy(g->items + g->n, arr, k * sizeof *arr); g->n += k; }
+  int cap = PER_ADDON; if (!resume && S.asked > 0) { int fair = STORE_MAX / S.asked; if (fair < 25) fair = 25; if (fair < cap) cap = fair; } /* etapa-108: the first, fast addons never take all the room */
+  int k = n < cap - g->n ? n : cap - g->n; if (k > STORE_MAX - kept) k = STORE_MAX - kept; if (k > 0) { g->items = realloc(g->items, (g->n + k) * sizeof *g->items); memcpy(g->items + g->n, arr, k * sizeof *arr); g->n += k; }
   count_redo();
   if (S.open) { render_chips(); rebuild(); }
 }

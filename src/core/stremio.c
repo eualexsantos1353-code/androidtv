@@ -1001,7 +1001,7 @@ static int stream_parse(Stream *o, const cJSON *s, const char *addon) {
   const cJSON *subs = js_arr(s, "subtitles"); o->nsubs = subs ? cJSON_GetArraySize(subs) : 0; if (o->nsubs) stream_subs_keep(o->url[0] ? o->url : o->ext, subs, addon);
   return 1;
 }
-#define NRES 24
+#define NRES 72
 void toast(const char *msg, int ms, const char *key);
 typedef struct { unsigned tok; int anime; StreamGroup res[NRES]; int resIdx[NRES], nres; int pending, total, cancelled, count; StreamPartCb part; StreamDoneCb done; StreamAnsCb ans; void *ud; cJSON *own; } StreamReq;
 typedef struct { StreamReq *req; int idx; char name[96]; } StreamPart;
