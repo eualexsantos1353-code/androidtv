@@ -23,6 +23,7 @@ static int pt(void) { return !strncmp(i18n_lang(), "pt", 2); }
 static const char *team_sel(void) { return store_get("myTeam", ""); }
 /* ---- the teams to choose from ---- */
 static void on_teams(int st, const unsigned char *b, size_t len, void *ud) { (void)len; int lg = (int)(uintptr_t)ud;
+  if (st != 200 && lg == 0) { Z.teamsAt = app_now() + 120; fprintf(stderr, "[scores] teams: HTTP %d, again in 2 min\n", st); return; } /* etapa-115: no answer at start (network not up yet): again soon, not in a week */
   cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *sp = cJSON_GetArrayItem(js_arr(j, "sports"), 0), *le = cJSON_GetArrayItem(js_arr(sp, "leagues"), 0), *t;
   cJSON *all = store_node("espnTeams") && lg ? cJSON_Duplicate(store_node("espnTeams"), 1) : cJSON_CreateArray();
   cJSON_ArrayForEach(t, js_arr(le, "teams")) { const cJSON *tm = js_obj(t, "team"); const char *id = js_str(tm, "id", ""); if (!*id || cJSON_GetArraySize(all) >= 40) continue;

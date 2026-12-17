@@ -278,6 +278,7 @@ static void phone_play_tick(void) {
   DetailParams p; memset(&p, 0, sizeof p); p.it = it; snprintf(p.it.videoId, sizeof p.it.videoId, "%s", vid);
   if (best_on()) { app_go(SCR_DETAIL, &p, 0); player_choose_best(ty, id, vid); } else { p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
   toast(T1("From the phone: {t}", "t", nm), 2500, NULL); }
+int theme_amoled(void) { return !strcmp(store_get("theme", "lumen"), "amoled"); } /* etapa-114 */
 void theme_apply(void) {
   if (strcmp(store_get("e87cinema", ""), "1")) { store_set("e87cinema", "1"); store_set("theme", "cinema"); store_set("accent", "red"); } /* etapa-87: red and black, once (any theme can still be chosen) */
   const char *t = store_get("theme", "lumen"); int k = 0; for (int i = 0; i < 7; i++) if (!strcmp(t, THEME_KEYS[i])) k = i;
@@ -830,6 +831,7 @@ void bg_draw(void) {
   else if (bgFadingOut && bgFade.on) { bg_layer_draw(&bgL[!bgTop], (1 - k) * a); bg_layer_draw(&bgL[bgTop], (1 - k) * a); }
   else bg_layer_draw(&bgL[bgTop], a);
   if (z != 1) gfx_scale_pop();
+  if (theme_amoled() && !under) gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(150 * a))); /* etapa-114: AMOLED: the pictures behind the pages much darker, the black around them true black */
 }
 /* the window is cleared transparent while the background trailer shows through it */
 int app_bg_video(void) { return btr_under() && (!player_open() || btr_handing()); } /* (and while the player's art comes over it) */
@@ -1143,7 +1145,7 @@ void app_ambient_guide(int mode) { ambGuide = mode; }
 /* the phone's words landed: the glows surge in towards the middle and spring back */
 void app_glow_kick(void) { orbs_pulse(ORB_PHONE, 1); }
 static void ambient_draw(void) {
-  int srch = SCR == SCR_SEARCH && !ambGuide, want = SCR == SCR_SET || srch || ambGuide == 1; Orbs *o = orbs_app();
+  int srch = SCR == SCR_SEARCH && !ambGuide, want = (SCR == SCR_SET || srch || ambGuide == 1) && !theme_amoled(); Orbs *o = orbs_app(); /* etapa-114: AMOLED: no coloured glows */
   if (want && !ambIn) { ambIn = 1; if (ambA.v < 0.02f) orbs_place(o, srch, 4); } /* arriving: out of the middle, wide, to their corners */
   if (!want) ambIn = 0;
   tween_to(&ambA, want ? 1 : 0, want ? 0.45f : 0.42f, EASE_CSS_EASE); tween_tick(&ambA, DT);

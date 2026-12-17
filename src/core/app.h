@@ -145,6 +145,7 @@ void app_quit(void);
 int  app_quitting(void);
 
 /* the page colour */
+int theme_amoled(void);  /* etapa-114: the AMOLED theme (pure black) is on */
 extern uint32_t PAGE_C;  /* etapa-73: the theme's (Lumen: 12, 11, 17) */
 #define PAGE PAGE_C
 void theme_apply(void);   /* the theme in Settings > Appearance: the page colour (and the accent, unless "Lumen") */

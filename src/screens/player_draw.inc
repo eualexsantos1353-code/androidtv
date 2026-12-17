@@ -338,8 +338,7 @@ static void draw_osd(void) {
       if (P.pzA.v > 0.001f) { static UMemo pzU; const char *pz = um_upper(&pzU, T("Paused")); text_draw(pz, bx, py, 22, 700, WHITE_A((int)(199 * P.pzA.v)), 6, 0, ALIGN_LEFT);
         const char *ov = NULL; if (P.videos) { const cJSON *e; cJSON_ArrayForEach(e, P.videos) if (!strcmp(js_str(e, "id", ""), P.vid)) { ov = js_str(e, "overview", js_str(e, "description", NULL)); break; } }
         if ((!ov || !*ov) && !episodic() && P.meta) ov = js_str(P.meta, "description", NULL);
-        if (ov && *ov && !P.isTrailer) text_draw_wrapped(ov, bx, py + 40, 900, 4, 25, 400, WHITE_A((int)(220 * P.pzA.v)), 0, ALIGN_LEFT, 36);
-        cast_want(); cast_draw(bx, py + 40 + 4 * 36 + 36, P.pzA.v); /* etapa-111 */ } }
+        if (ov && *ov && !P.isTrailer) text_draw_wrapped(ov, bx, py + 40, 900, 4, 25, 400, WHITE_A((int)(220 * P.pzA.v)), 0, ALIGN_LEFT, 36); } }
 
     if (t) { char sk[80]; snprintf(sk, sizeof sk, "logo:%s", P.id); sx_image(sk, t, bx, lgTop, lw, lh, 0, WHITE_A(255), 0, 0, 1, 1); } else if (nm) text_draw_wrapped(P.name, bx, lgTop, 900, 2, 42, 800, WHITE_A((int)(255 * kf(P.nameAt, .45f, C_LGIN, 0))), -1, ALIGN_LEFT, 42 * 1.05f);
     if (hasSe) { float ty = seTop + (36 - L30) / 2;
@@ -557,8 +556,9 @@ static void draw_tray(void) {
   x = SB_W - 72 - W; y = SB_H - 178 - H;
   PG.tray = P.tray.kind > 0 && P.tray.openA.v > 0.5f; PG.x = x; PG.y = y; PG.w = W; PG.h = H;
   float sc = P.tray.open.v; gfx_opacity_push(P.tray.openA.v); gfx_scale_push(sc, sc, P.tray.ox, P.tray.oy);
-  gfx_shadow(x, y + 14, W, H, 28, 56, BLACK_A(150)); /* the tray lifts off the picture */
-  { int ga = strcmp(store_get("trayGlass", "false"), "true") ? 252 : 178; gfx_rrect_v(x, y, W, H, 28, RGBA(32, 28, 48, ga), RGBA(14, 12, 22, ga)); } /* etapa-110: see-through when asked (the film through it) */ /* (nearly opaque: on some TVs the 204 let a bright picture through and the white rows vanished) */
+  int glassT = !strcmp(store_get("trayGlass", "false"), "true"); /* etapa-115: see-through: a light shadow (the dark one under it made it look solid) and much less fill */
+  gfx_shadow(x, y + 14, W, H, 28, 56, BLACK_A(glassT ? 40 : 150)); /* the tray lifts off the picture */
+  { int ga = glassT ? 120 : 252; gfx_rrect_v(x, y, W, H, 28, RGBA(32, 28, 48, ga), RGBA(14, 12, 22, ga)); } /* etapa-110: see-through when asked (the film through it) */ /* (nearly opaque: on some TVs the 204 let a bright picture through and the white rows vanished) */
   { gfx_clip_push(x, y, W, 96); gfx_rrect_v(x, y, W, 96, 28, WHITE_A(15), WHITE_A(0)); gfx_clip_pop(); } /* a soft sheen along the top */
   gfx_ring(x, y, W, H, 28, 1, WHITE_A(26)); gfx_ring(x + 1, y + 1, W - 2, H - 2, 27, 1, WHITE_A(9));
   gfx_offset_push(nudge_x(&P.nudge) * (P.mode == 2), nudge_y(&P.nudge) * (P.mode == 2));
