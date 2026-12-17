@@ -177,9 +177,7 @@ static void on_releases(int st, const unsigned char *body, size_t len, void *ud)
 #endif
 }
 void update_check(int manual) {
-  read_current();
-  (void)manual; return;
-  (void)manual; return;
+  read_current(); /* etapa-113: the check was switched off here since the first import (two early returns): the TV always said "up to date" */
   if (U.state == UPD_CHECKING || U.state == UPD_INSTALLING) return;
   const char *gh = getenv("SB_UPD_GH"); /* development: another release list (a local server) */
   if (!manual && !forceCheck && !gh && now_ms() - atof(store_get("updAt", "0")) < 6 * 3600000.0 && !*store_get("updVer", "")) { U.state = UPD_IDLE; return; }
