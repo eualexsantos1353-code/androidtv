@@ -96,7 +96,7 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "F
 #define MAXROWS 128 /* etapa-108: 48 left the later catalogs out of Organize Home */
 static Setting profS[3], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
 static Setting advS[6], liveRowOpt, playerOpt, glassOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[5], lookS[14], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[10];
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[8], lookS[14], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -279,6 +279,7 @@ static int about_opts(void) {
   set_act(&supS[n++], "__roleta", "Roulette", "Can't decide? Spin the roulette");
   set_act(&supS[n++], "__logs", "Share logs", "");
   set_act(&supS[n++], "__backup", "Backup", "Save settings, lists and keys to your phone, or bring them back"); /* etapa-106 */
+  { int nd = best_dead_count(); if (nd) { char c[16]; snprintf(c, sizeof c, "%d", nd); Setting *s = &supS[n++]; set_act(s, "__deadclr", T1("Clear dead links ({n})", "n", c), T("The links you marked dead show up again")); s->raw = 1; } } /* etapa-109 */
   set_act(&supS[n++], "__discord", "Join our Discord", ""); /* Discord's mark beside it; OK: a card with its code (before the support row: that one takes the room left) */
   if (welcome_support_url()[0]) set_act(&supS[n++], "__support", "Support the project / Request a feature", "Your support keeps it going, and feature requests are welcome there. A star helps others find it"); /* its codes in view (sized as if last) */
   set_s(&supS[n++], "nerdStats", "Stats for nerds", "", OO, 2, "false"); /* under it: the list scrolls to it */
@@ -323,7 +324,7 @@ static void build(void) {
     set_s(&playBase[14], "stillWatching", "Still watching?", "Episodes playing by themselves with no key pressed: then it pauses and asks", SW, 4, "2"); }
   set_s(&playBase[17], "backTwice", "Back twice to leave", "In the player, Back once only warns: no video closed by mistake", OO, 2, "true"); /* etapa-93 */
   set_s(&playBase[18], "preloadNext", "Find the next episode's streams ahead", "Near the end of an episode, so the next one starts at once", OO, 2, "true");
-  set_s(&playBase[19], "autoNextOnFail", "Skip streams the TV can't play", "A format the TV refuses (VC-1 and the like): the next stream, from the same moment", OO, 2, "true");
+  set_s(&playBase[19], "autoNextOnFail", "Skip streams the TV can't play", "A stream that doesn't open, or a format the TV refuses: the next best one, from the same moment", OO, 2, "true");
   set_s(&playBase[15], "playerIntro", "Lumen intro", "The Lumen mark for two seconds as a film opens", OO, 2, "true");
   set_s(&playBase[16], "recapCard", "Where you left off", "As a series starts: a few lines on the episode before", OO, 2, "true");
   set_s(&playBase[9], "showChapters", "Chapters", "", OO, 2, "true");
@@ -367,6 +368,10 @@ static void build(void) {
   { int v = atoi(store_get("uiSoundVol", "10")); if (v > 40) store_set("uiSoundVol", "40"); else if (v % 5 || v < 5) { char b[8]; snprintf(b, sizeof b, "%d", v < 5 ? 5 : (v + 2) / 5 * 5); store_set("uiSoundVol", b); } } /* (a level from before, or a phone's: the nearest one here, 40 at most) */
   set_s(&audS[3], "uiSoundVol", "Interface sound level", "Of the TV\xe2\x80\x99s volume", UIVOL, 8, "10");
   set_s(&audS[4], "dubAuto", "Dubbed sound automatically", "A stream with no Portuguese audio takes it from a dubbed stream of the same title (Right in the list does it once)", OO, 2, "false"); /* etapa-96 */
+  { static const Opt BOO[] = { { "0", "Off" }, { "25", "+25%" }, { "50", "+50%" }, { "100", "+100%" } };
+    set_s(&audS[5], "audioStereo", "Stereo sound", "5.1 and 7.1 folded into 2 channels with clear voices: for TV speakers or a 2-channel soundbar. From the next title", OO, 2, "false");
+    set_s(&audS[6], "nightMode", "Night mode", "Quiet lines up, loud bangs down", OO, 2, "false");
+    set_s(&audS[7], "volBoost", "Volume boost", "For a film mixed too low", BOO, 4, "0"); } /* etapa-109 */
   set_s(&lookS[0], "accent", "Accent colour", "Dynamic: the colours of the title you open", ACCENT_OPTS, 20, "logo"); /* first, right under its picture */
   set_s(&lookS[2], "clockFormat", "Clock", "24-hour or 12-hour time, everywhere the app shows it", CLOCKO, 2, "24");
   if (!strcmp(store_get("uiRes", "full"), "auto")) store_set("uiRes", "full");
@@ -397,7 +402,7 @@ static void build(void) {
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "Watch", "Seek bar", "set_seek", "Seek step, chapters, previews", NULL, seekS, 4, 0 },
     { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 15, 0 },
-    { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 5, 0 },
+    { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 8, 0 },
     { "Watch", "Filter streams", "set_sf", "Only 4K, only dubbed, no cinema copies", NULL, sfS, nsf, 0 },
     { "Screens", "Football & weather", "set_look", "Your team's live score and goals, the weather", NULL, ballS, nball, 0 }, /* etapa-106 */
     { "Screens", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 12, 0 },
@@ -487,6 +492,7 @@ static void set_val(Setting *o, const char *v, int dir) {
   if (!strcmp(o->k, "uiLang")) { if (strcmp(v, store_get("uiLang", "auto"))) { store_set("uiLang", v); i18n_init(plat_asset_dir(), v); text_set_rtl(i18n_rtl()); text_gc(); board_invalidate();
       int c = S.cat, i = S.idx, z = S.zone; enter(NULL); S.cat = c; S.idx = i; S.zone = z == 2 ? 1 : z; show_cat(c, 0); S.enterAt = app_now() - 10; } return; } /* the same place, in the new language */
   store_set(o->k, v); S.dirty = 1;
+  if (!strcmp(o->k, "nightMode") || !strcmp(o->k, "volBoost") || !strcmp(o->k, "audioStereo")) { extern void player_audio_apply(void); player_audio_apply(); } /* etapa-109 */
   if (!strcmp(o->k, "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(v, "orig") ? "true" : "false"); /* (a language: picked by itself; Original: the film's own. Kept for the phone's remote and older builds) */
   if (!strcmp(o->k, "bgTrailer") || !strcmp(o->k, "seekPreviews")) play_layout(); /* its volume row comes and goes with it, right under it */
   if (!strcmp(o->k, "traktRows") || !strcmp(o->k, "traktMarks") || !strcmp(o->k, "traktCw")) board_invalidate(); /* Trakt's rows come and go on Home */
@@ -654,6 +660,7 @@ static int key(int k) {
       if (!strcmp(op->k, "__ext")) { qrcard_show_ext(); return 1; } /* etapa-95 */
       if (!strcmp(op->k, "__myrow")) { qrcard_show_rows(); return 1; } /* etapa-104 */
       if (!strcmp(op->k, "__backup")) { qrcard_show_backup(); return 1; } /* etapa-106 */
+      if (!strcmp(op->k, "__deadclr")) { best_dead_clear(); sound_play(SND_TOGGLE); toast(T("Dead links cleared"), 2000, NULL); aboutSeen = 0; set_count(supS, about_opts()); if (S.idx >= cats[S.cat].n) S.idx = cats[S.cat].n - 1; S.dirty = 1; return 1; } /* etapa-109 */
       if (!strcmp(op->k, "__kidspin")) { if (prof_kid(-1) && kids_pin_set()) { toast(!strncmp(i18n_lang(), "pt", 2) ? "Troque para outro perfil para mudar o PIN" : "Switch to another profile to change the PIN", 2500, NULL); return 1; } kids_pin_setup(); { int ci = cat_ix(profS); if (ci >= 0) cats[ci].n = prof_opts(); } S.dirty = 1; return 1; } /* etapa-106 */
       if (!strncmp(op->k, "__myrowDel:", 11)) { myrows_remove(atoi(op->k + 11)); toast(!strncmp(i18n_lang(), "pt", 2) ? "Fileira removida" : "Row removed", 2000, NULL); return 1; }
       if (!strcmp(op->k, "__extRefresh")) { ext_refresh(); toast(!strncmp(i18n_lang(), "pt", 2) ? "Atualizando os plugins\xe2\x80\xa6" : "Updating the plugins\xe2\x80\xa6", 2000, NULL); return 1; }

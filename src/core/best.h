@@ -64,6 +64,12 @@ typedef void (*BestDoneCb)(const Stream *s, const BestRate *r, void *ud);
 void best_set_langs(const char *audio, const char *subs); /* the user's languages: streams in them first, ones naming only others last */
 unsigned best_choose(const char *type, const char *vid, int durMin, BestStatusCb status, BestDoneCb done, void *ud);
 void best_choose_cancel(unsigned tok);
+double best_size_of(const Stream *s);  /* etapa-109: MB, 0 unknown */
+int  best_lines_of(const Stream *s);    /* 2160 / 1440 / 1080 / 720 / 480, 0 unknown */
+int  best_dead(const Stream *s);       /* etapa-109: marked dead by hand: left out for good */
+void best_dead_add(const char *url);
+int  best_dead_count(void);
+void best_dead_clear(void);
 void best_skip(const char *url);       /* a stream that failed to play: left out of the next choices (until the app restarts) */
 
 void best_tick(void);                  /* once a frame: hands back worker results, runs the waits */

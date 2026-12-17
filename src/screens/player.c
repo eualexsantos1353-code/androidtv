@@ -343,16 +343,16 @@ static void pw_tick(void) { if (!P.pw.on) return; VidState pv = video_state(); d
     else { snprintf(m, sizeof m, "%d", (int)ceil(e / 60)); snprintf(tl, sizeof tl, "%s", T1("about {n} min left", "n", m)); }
     size_t l = strlen(line); snprintf(line + l, sizeof line - l, "  \xc2\xb7  %s", tl); }
   status_apply(line); }
-static double failPos, autoNextAt; static int autoNextN; /* etapa-93: where a stream failed, and the next one tried by itself */
+static double failPos, autoNextAt; static int autoNextN, autoNextCr; /* etapa-93: where a stream failed, and the next one tried by itself */
 static int codec_refused(void) { const char *tv = video_error(); char lab[1100]; snprintf(lab, sizeof lab, "%s %s", P.sname, P.st.filename); for (char *c = lab; *c; c++) *c = (char)tolower((unsigned char)*c);
   return (tv && (strstr(tv, "201") || strstr(tv, "203") || strstr(tv, "204") || strstr(tv, "Decoder") || strstr(tv, "decoder") || strstr(tv, "NO_EXCEEDS"))) || strstr(lab, "vc-1") || strstr(lab, "vc1") || strstr(lab, "wvc1"); }
 static void fail(const char *t) { if (P.open && !P.srcRec && !P.isTrailer && !live_title() && P.saddon[0] && !P.live) { P.srcRec = 1; srcstat_fail(P.saddon); } /* etapa-104: a play that never showed its picture */
   if (live_title() && !P.isTrailer && P.open && !P.closing && live_failover(P.id, P.st.url[0] ? P.st.url : P.url)) { fprintf(stderr, "[player] %s: the channel's next stream instead\n", t); video_unload(); P.live = 0; P.quiet = 1; return; } /* a channel: another of its streams first */
   { double ft = P.started ? video_time() : 0; failPos = ft > 5 ? ft : failPos; int cr = codec_refused(); /* (read before the unload) */
-    if (cr && autoNextN < 3 && !live_title() && !P.isTrailer && P.st.url[0] && strcmp(store_get("autoNextOnFail", "true"), "false")) { autoNextAt = now_() + 1.5; autoNextN++; } }
+    if (autoNextN < 3 && !live_title() && !P.isTrailer && P.st.url[0] && strcmp(store_get("autoNextOnFail", "true"), "false")) { autoNextAt = now_() + 1.5; autoNextN++; autoNextCr = cr; } } /* etapa-109: any failure, not only a format the TV refuses (as Nuvio's next best match) */
   fprintf(stderr, "[player] %s | %s %s %s\n", t, P.type, P.id, P.vid); P.failed = 1; if (live_title()) live_reach_set(P.id, -1); /* (a channel that would not play: off air) */ video_unload(); P.live = 0;
   P.canNext = P.st.url[0] && strcmp(P.type, "other") && !P.isTrailer; if (P.canNext) best_skip(P.st.url); /* OK picks the best of the others */
-  char s[400]; snprintf(s, sizeof s, "%s  ·  %s", t, P.canNext ? T("OK: try the next stream  ·  Back: close") : T("Press Back to close")); set_status(s); }
+  char s[400]; snprintf(s, sizeof s, "%s  ·  %s", t, P.canNext ? T("OK: next stream  ·  Down: dead link  ·  Back: close") : T("Press Back to close")); set_status(s); }
 /* why a stream did not play, in words: what its server answered, the torrent's peers, then the TV's own codes
    ("202 Media Not Found; 203 AV Type Not Founded") read with what the stream's text says it is */
 static int tv_code(const char *tv, int lo, int hi) { for (const char *p = tv; p && *p; p = strstr(p, "; "), p = p ? p + 2 : NULL) { int k = atoi(p); if (k >= lo && k <= hi) return 1; } return 0; }
@@ -1358,6 +1358,7 @@ void player_key(int k, int down) {
   if (P.pw.on && k != K_BACK) { if (k == K_OK) pw_end("Play now"); return; } /* (waiting for the previews: OK plays at once, Back closes, nothing else) */
   P.lastAct = now_(); if (P.ssOn) { ss_exit(); return; } /* the key that wakes the screensaver does nothing else */
   if (P.failed && P.canNext && k == K_OK) { try_next(); return; }
+  if (P.failed && P.canNext && k == K_DOWN && P.st.url[0]) { best_dead_add(P.st.url); autoNextAt = 0; toast(T("Marked as a dead link: it won't show up again"), 2500, NULL); try_next(); return; } /* etapa-109 */
   if (!P.started || !P.live || P.failed) { if (k == K_BACK || k == K_EXIT) close_player(0, 0); return; } /* the art is up (resolving): only Back does anything */
   P.hvOn = 0;
   if ((P.mode == 4 || P.mode == 5) && (k == K_PLAY || k == K_PAUSE || k == K_PLAYPAUSE)) { if (k == K_PLAYPAUSE || (k == K_PLAY) == paused()) toggle(); return; } /* the card stays: the controls don't come */
@@ -1678,7 +1679,10 @@ static void zap_shade(void) {
   if (!P.open || P.closing || P.failed) zapOn = 0;
   zapF += zapOn ? dt / 0.15f : -dt / 0.3f; /* (down quickly at the switch, up as soon as the new picture runs) */ zapF = zapF < 0 ? 0 : zapF > 1 ? 1 : zapF;
   if (zapF > 0.003f) { float k = zapF * zapF * (3 - 2 * zapF); gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(255 * k))); } }
+/* etapa-109: Settings › Audio: night mode, the boost and stereo, for the sound decoded here */
+void player_audio_apply(void) { video_audio_fx(!strcmp(store_get("nightMode", "false"), "true"), atoi(store_get("volBoost", "0"))); video_audio_stereo(!strcmp(store_get("audioStereo", "false"), "true")); }
 static void play_stream(const Stream *s, const char *vid, double startAt) {
+  player_audio_apply();
   src_use_add(s->addon); /* (one more play for this addon: the favourite goes first in Sources) */
   { extern int app_behind(void); if (app_behind()) awayHold = 0; } /* (a play started while behind, a phone's: it plays on) */
   if (!s->url[0]) { if (s->ext[0]) app_open_external(s->ext, s->name); return; } /* a page to open elsewhere: never played here */
@@ -2114,7 +2118,7 @@ void player_tick(float dt) {
   if (P.nx.tok && !P.nx.done && now_() >= P.nx.until) nx_finish();
   pl_tick();
   if (audResyncAt > 0 && now_() >= audResyncAt) { audResyncAt = 0; if (P.live && P.seekT < 0) { fprintf(stderr, "[player] audio track changed: the same moment again, in step\n"); video_seek(video_time()); } }
-  if (autoNextAt > 0 && now_() >= autoNextAt) { autoNextAt = 0; if (P.failed && P.canNext) { toast(T("The TV can't play this format: trying the next stream"), 2500, NULL); try_next(); } } /* etapa-93 */
+  if (autoNextAt > 0 && now_() >= autoNextAt) { autoNextAt = 0; if (P.failed && P.canNext) { toast(autoNextCr ? T("The TV can't play this format: trying the next stream") : T("This stream didn't open: trying the next one"), 2500, NULL); try_next(); } } /* etapa-93 */
   if (P.metaRetryAt && now_() >= P.metaRetryAt) { P.metaRetryAt = 0; if (!P.next.has || !P.videos) ask_meta(); }
   if (P.extRetryAt && now_() >= P.extRetryAt) { P.extRetryAt = 0; load_ext_subs(P.extTry + 1); }
   if (P.adxRetryAt && now_() >= P.adxRetryAt) { P.adxRetryAt = 0; load_addon_subs(P.adxTry + 1); }

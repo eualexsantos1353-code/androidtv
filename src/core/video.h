@@ -25,6 +25,7 @@ const char *video_error(void);
 int    video_live(void);                     /* 1 once a first frame has been shown */
 int    video_has_media(void);            /* the TV has taken the stream (its media handle exists) */
 void   video_set_volume(int pct, int easeMs);
+void   video_audio_stereo(int on);               /* etapa-109: 5.1 / 7.1 decoded here folded into stereo */
 void   video_audio_fx(int night, int boostPct);  /* night mode (a compressor) and a volume boost, for sound decoded in the app; 0 where the platform has none */
 void   video_audio_delay(int ms);                /* the sound later (+) or sooner (-) than the picture; reset by each load */
 void   video_speed(float s);                      /* playback speed (1 = normal); reset by each load */

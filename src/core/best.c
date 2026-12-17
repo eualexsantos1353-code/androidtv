@@ -528,7 +528,21 @@ static void speed_landed(int ok, double mbps) {
 static unsigned long long skipped[24]; static int nSkipped;
 static unsigned long long url_hash(const char *u) { unsigned long long h = 1469598103934665603ull; for (; *u; u++) { h ^= (unsigned char)*u; h *= 1099511628211ull; } return h; }
 void best_skip(const char *url) { if (url && *url) skipped[nSkipped++ % 24] = url_hash(url); }
-static int was_skipped(const Stream *s) { unsigned long long h = url_hash(s->url); for (int i = 0; i < nSkipped && i < 24; i++) if (skipped[i] == h) return 1; return 0; }
+/* etapa-109: the sources' sort: a stream's size (MB, 0 unknown) and its picture's lines (0 unknown) */
+double best_size_of(const Stream *s) { char t[2048]; best_stream_info(s, t, sizeof t); double m = size_mb(t); if (!m && s->size > 0) m = s->size / 1048576.0; return m; }
+int best_lines_of(const Stream *s) { char t[2048]; best_stream_info(s, t, sizeof t); const char *r = best_res_of(t); return !r ? 0 : !strcmp(r, "4K") ? 2160 : !strcmp(r, "1440p") ? 1440 : !strcmp(r, "1080p") ? 1080 : !strcmp(r, "720p") ? 720 : 480; }
+/* etapa-109: links marked dead by hand (Down after one failed): kept for good, never chosen nor listed again */
+#define DEADN 300
+static unsigned long long dead[DEADN]; static int nDead, deadLoaded;
+static unsigned long long link_key(const char *u) { char b[SB_URL_MAX]; snprintf(b, sizeof b, "%s", u ? u : ""); if (!strncmp(b, "p2p://", 6)) { char *q = strchr(b, '?'); if (q) *q = 0; } return url_hash(b); } /* (a torrent's trackers vary: its hash and file only) */
+static void dead_load(void) { if (deadLoaded) return; deadLoaded = 1; const char *s = store_get("deadLinks", ""); while (*s && nDead < DEADN) { char *e; unsigned long long h = strtoull(s, &e, 16); if (e == s) break; dead[nDead++] = h; s = *e == ',' ? e + 1 : e; } }
+int best_dead(const Stream *s) { if (!s || !s->url[0]) return 0; dead_load(); unsigned long long h = link_key(s->url); for (int i = 0; i < nDead; i++) if (dead[i] == h) return 1; return 0; }
+void best_dead_add(const char *url) { if (!url || !*url) return; dead_load(); unsigned long long h = link_key(url); for (int i = 0; i < nDead; i++) if (dead[i] == h) return;
+  if (nDead >= DEADN) { memmove(dead, dead + 1, (DEADN - 1) * sizeof *dead); nDead--; } dead[nDead++] = h; /* (the oldest go first) */
+  char *out = malloc(nDead * 18 + 1); if (!out) return; size_t l = 0; out[0] = 0; for (int i = 0; i < nDead; i++) l += snprintf(out + l, 18 + 1, "%s%llx", i ? "," : "", dead[i]); store_set("deadLinks", out); free(out); }
+int best_dead_count(void) { dead_load(); return nDead; }
+void best_dead_clear(void) { dead_load(); nDead = 0; store_set("deadLinks", ""); }
+static int was_skipped(const Stream *s) { if (best_dead(s)) return 1; unsigned long long h = url_hash(s->url); for (int i = 0; i < nSkipped && i < 24; i++) if (skipped[i] == h) return 1; return 0; }
 static struct { unsigned tok; int on, done, fin, wait, said3, t12, t30, dur, gr; double t0, t1; char type[16], vid[SB_VID]; Stream *all; int n, cap; BestStatusCb status; BestDoneCb cb; void *ud; } F;
 static void flow_end(void) { F.on = 0; free(F.all); F.all = NULL; F.n = F.cap = 0; }
 static void say(void) {

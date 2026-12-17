@@ -405,6 +405,7 @@ public final class VideoPlane {
         });
     }
     /* Night mode and the volume boost (Settings, the player's Audio tray): for the sound decoded here */
+    public static void audioStereo(boolean on) { AudioFx.stereo = on; MainActivity.log("[audio] stereo " + (on ? "on" : "off")); } /* etapa-109 */
     public static void audioFx(boolean night, int boostPct) { AudioFx.night = night; AudioFx.gain = 1f + Math.max(0, Math.min(200, boostPct)) / 100f; MainActivity.log("[audio] night mode " + (night ? "on" : "off") + ", boost +" + boostPct + "%"); }
     /* the sound later (+) or sooner (-) than the picture: what is already read moves at once (the playhead read again) */
     private static final Runnable redo = () -> { if (player != null && player.getPlaybackState() != Player.STATE_IDLE) player.seekTo(player.getCurrentPosition()); };
