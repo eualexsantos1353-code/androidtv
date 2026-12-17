@@ -2188,7 +2188,39 @@ void player_tick(float dt) {
   foc_update();
 }
 
+/* etapa-111: the pause screen's cast, round photos with names (TMDB's credits, asked the first time it pauses) */
+#define CASTN 7
+static struct { char id[SB_ID]; unsigned gen; int n, asked; char name[CASTN][64], role[CASTN][64], pic[CASTN][160]; } CAST;
+static void cast_credits(int st, const unsigned char *b, size_t len, void *ud) {
+  (void)len; if ((unsigned)(uintptr_t)ud != CAST.gen) return; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *c; CAST.n = 0;
+  cJSON_ArrayForEach(c, js_arr(j, "cast")) { if (CAST.n >= CASTN) break; const char *pp = js_str(c, "profile_path", ""); if (!*pp) continue;
+    snprintf(CAST.name[CAST.n], 64, "%s", js_str(c, "name", "")); snprintf(CAST.role[CAST.n], 64, "%s", js_str(c, "character", "")); snprintf(CAST.pic[CAST.n], 160, "https://image.tmdb.org/t/p/w185%s", pp); CAST.n++; }
+  net_json_free(j);
+}
+static void cast_find(int st, const unsigned char *b, size_t len, void *ud) {
+  (void)len; if ((unsigned)(uintptr_t)ud != CAST.gen) return; cJSON *j = st == 200 ? net_json(b) : NULL; int tv = 0;
+  const cJSON *h = cJSON_GetArrayItem(js_arr(j, "movie_results"), 0); if (!h) { h = cJSON_GetArrayItem(js_arr(j, "tv_results"), 0); tv = 1; }
+  int id = h ? (int)js_num(h, "id", 0) : 0; net_json_free(j); if (!id) return;
+  char p[96]; snprintf(p, sizeof p, "/%s/%d/%s", tv ? "tv" : "movie", id, tv ? "aggregate_credits" : "credits"); tmdb_request(p, cast_credits, (void *)(uintptr_t)CAST.gen);
+}
+static void cast_want(void) {
+  if (P.live || P.isTrailer || strncmp(P.id, "tt", 2) || !tmdb_has_key() || !strcmp(store_get("pauseCast", "true"), "false")) return;
+  if (!strcmp(CAST.id, P.id) && CAST.asked) return;
+  snprintf(CAST.id, sizeof CAST.id, "%s", P.id); CAST.asked = 1; CAST.n = 0; CAST.gen++;
+  char p[80]; snprintf(p, sizeof p, "/find/%s?external_source=imdb_id", P.id); tmdb_request(p, cast_find, (void *)(uintptr_t)CAST.gen);
+}
+static void cast_draw(float x, float y, float a);
 #include "screens/player_draw.inc" /* etapa-89: drawing: the art, subtitles, the controls, the trays */
+static void cast_draw(float x, float y, float a) {
+  if (strcmp(CAST.id, P.id) || CAST.n <= 0 || a <= 0.001f) return;
+  static UMemo cu; text_draw(um_upper(&cu, T("Cast")), x, y, 22, 700, WHITE_A((int)(199 * a)), 6, 0, ALIGN_LEFT); y += 44;
+  for (int i = 0; i < CAST.n; i++) { float cx = x + i * 170, d = 124; float asp; GLuint t = img_get(CAST.pic[i], 185, 278, &asp);
+    gfx_circle(cx + 23 + d / 2, y + d / 2, d / 2 + 2, WHITE_A((int)(60 * a)));
+    if (t) { float ih = d / (asp > 0 ? asp : 0.66f); gfx_opacity_push(a); gfx_image(t, cx + 23, y, d, d, d / 2, WHITE_A(255), 0, (1 - d / ih) * 0.15f > 0 ? (1 - d / ih) * 0.15f : 0, 1, (1 - d / ih) * 0.15f + d / ih < 1 ? (1 - d / ih) * 0.15f + d / ih : 1); gfx_opacity_pop(); }
+    text_draw_wrapped(CAST.name[i], cx + 85, y + d + 12, 160, 2, 21, 800, WHITE_A((int)(240 * a)), 0, ALIGN_CENTER, 26);
+    text_draw(CAST.role[i], cx + 85, y + d + 12 + 56, 18, 500, WHITE_A((int)(170 * a)), 0, 160, ALIGN_CENTER); }
+}
+
 /* ---- the pointer in the player: moving brings the controls; pointing at a button, the bar, a prompt or a tray
    card highlights it; a click acts there as OK does: on the bar it seeks to that spot on release (a bubble shows the
    time under the pointer), on the picture it plays / pauses, beside an open tray it puts the tray away (on another

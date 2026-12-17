@@ -338,7 +338,8 @@ static void draw_osd(void) {
       if (P.pzA.v > 0.001f) { static UMemo pzU; const char *pz = um_upper(&pzU, T("Paused")); text_draw(pz, bx, py, 22, 700, WHITE_A((int)(199 * P.pzA.v)), 6, 0, ALIGN_LEFT);
         const char *ov = NULL; if (P.videos) { const cJSON *e; cJSON_ArrayForEach(e, P.videos) if (!strcmp(js_str(e, "id", ""), P.vid)) { ov = js_str(e, "overview", js_str(e, "description", NULL)); break; } }
         if ((!ov || !*ov) && !episodic() && P.meta) ov = js_str(P.meta, "description", NULL);
-        if (ov && *ov && !P.isTrailer) text_draw_wrapped(ov, bx, py + 40, 900, 4, 25, 400, WHITE_A((int)(220 * P.pzA.v)), 0, ALIGN_LEFT, 36); } }
+        if (ov && *ov && !P.isTrailer) text_draw_wrapped(ov, bx, py + 40, 900, 4, 25, 400, WHITE_A((int)(220 * P.pzA.v)), 0, ALIGN_LEFT, 36);
+        cast_want(); cast_draw(bx, py + 40 + 4 * 36 + 36, P.pzA.v); /* etapa-111 */ } }
 
     if (t) { char sk[80]; snprintf(sk, sizeof sk, "logo:%s", P.id); sx_image(sk, t, bx, lgTop, lw, lh, 0, WHITE_A(255), 0, 0, 1, 1); } else if (nm) text_draw_wrapped(P.name, bx, lgTop, 900, 2, 42, 800, WHITE_A((int)(255 * kf(P.nameAt, .45f, C_LGIN, 0))), -1, ALIGN_LEFT, 42 * 1.05f);
     if (hasSe) { float ty = seTop + (36 - L30) / 2;
