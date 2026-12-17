@@ -4,5 +4,7 @@
 #define SB_FORYOU_H
 #include "core/stremio.h"
 int  foryou_items(ItemList *out, char *title, size_t cap); /* a copy of the row and its name (0: none yet) */
+int  foryou_gems(ItemList *out);    /* etapa-116: well rated, little known */
+int  foryou_outside(ItemList *out); /* etapa-116: outside your comfort zone */
 void foryou_seed(const char *type, const char *id, const char *name); /* a title finished: it joins the taste */
 #endif
