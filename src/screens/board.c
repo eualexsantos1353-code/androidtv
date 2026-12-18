@@ -10,6 +10,7 @@
 #include "core/because.h"
 #include "core/foryou.h"
 #include "core/toprows.h"
+#include "core/anime.h"
 #include "ui/strip.h"
 #include "screens/btrailer.h"
 #include "screens/roleta.h"
@@ -86,8 +87,8 @@ typedef struct {
   unsigned heroVer, inVer, viewVer; const void *inL, *inLn, *inLo, *inLl; char inLogo[512]; int inSt, inWait; HeroLay lay;
 } Board;
 enum { HP_IDLE, HP_GATHER, HP_LATER_WAIT, HP_LATER_OUT };
-static Board boards[2];
-static Board *cur(void) { return SCR == SCR_HOME ? &boards[0] : SCR == SCR_DISC ? &boards[1] : NULL; }
+static Board boards[3]; /* etapa-119: [2] the Anime tab (kind 2: rows of its own, Home's hero) */
+static Board *cur(void) { return SCR == SCR_HOME ? &boards[0] : SCR == SCR_DISC ? &boards[1] : SCR == SCR_ANIME ? &boards[2] : NULL; }
 static int spotOn(Board *b) { return b->kind == 1 && b->featOn; }
 static int filtOn(Board *b) { return b->kind == 1 && !b->featOn && b->rowIdx >= 0 && b->rowIdx < b->n && b->rows[b->rowIdx].filt; } /* the filter strip has the focus */
 static int spotLike(Board *b) { return spotOn(b) || filtOn(b); } /* the spotlight stays up: on it, or on the strip under its dots */ /* the spotlight has the focus (its titles may still be on the way) */
@@ -179,7 +180,7 @@ static void board_cw_row(Board *b, const KeptRow *kp, int nk) {
     ItemList gm; if (foryou_gems(&gm) > 0) { Row *r = row_add(b, "Hidden gems for you", 0, 0); if (r) { r->items = gm; r->hidden = 0; } else itemlist_clear(&gm); }
     ItemList oz; if (foryou_outside(&oz) > 0) { Row *r = row_add(b, "Outside your comfort zone", 0, 0); if (r) { r->items = oz; r->hidden = 0; } else itemlist_clear(&oz); } } /* etapa-116 */ /* etapa-110 */
   if (b->kind == 0) { ItemList bc; char bt[260]; if (because_items(&bc, bt, sizeof bt) > 0) { Row *r = row_add(b, bt, 0, 0); if (r) { r->items = bc; r->hidden = 0; } else itemlist_clear(&bc); } } /* etapa-87: Because you watched */
-  if (b->kind == 0 && strcmp(store_get("lchanRow", "true"), "false")) { ItemList cl; if (lchan_items(&cl) > 0) { Row *r = row_add(b, !strncmp(i18n_lang(), "pt", 2) ? "Canais do Lumen" : "Lumen channels", 0, 0); if (r) { r->items = cl; r->hidden = 0; } else itemlist_clear(&cl); } } /* etapa-107 */
+  if (0 && b->kind == 0 && strcmp(store_get("lchanRow", "true"), "false")) /* etapa-119: no Lumen channels row (no TV) */ { ItemList cl; if (lchan_items(&cl) > 0) { Row *r = row_add(b, !strncmp(i18n_lang(), "pt", 2) ? "Canais do Lumen" : "Lumen channels", 0, 0); if (r) { r->items = cl; r->hidden = 0; } else itemlist_clear(&cl); } } /* etapa-107 */
   if (b->kind == 0) for (int mi = 0; mi < myrows_count(); mi++) { ItemList ml; if (myrows_items(mi, &ml) > 0) { Row *r = row_add(b, myrows_name(mi), 0, 0); if (r) { r->items = ml; r->hidden = 0; } else itemlist_clear(&ml); } } /* etapa-104: your own rows */
   if (b->kind == 0) { ItemList sl; if (soon_items(&sl) > 0) { Row *r = row_add(b, "Coming soon", 1, 0); if (r) { r->items = sl; r->hidden = 0; } else itemlist_clear(&sl); } } /* etapa-111: films opening in the next weeks */
   if (b->kind == 0) { ItemList rl; if (releases_items(&rl) > 0) { Row *r = row_add(b, "New releases", 0, 0); if (r) { r->items = rl; r->hidden = 0; } else itemlist_clear(&rl); } } /* etapa-72: TMDB's new films and series */ /* (under Continue Watching and Upcoming, over the live band and the catalogs) */
@@ -317,6 +318,10 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
       kp[i].off = r->off.v; if (!r->hasDef && r->items.n && (kp[i].ids = malloc(sizeof *kp[i].ids * (size_t)(r->items.n < 48 ? r->items.n : 48)))) { kp[i].nids = r->items.n < 48 ? r->items.n : 48; for (int c = 0; c < kp[i].nids; c++) snprintf(kp[i].ids[c], 64, "%s", r->items.items[c].id); if ((kp[i].was = malloc(sizeof(Item) * (size_t)kp[i].nids))) { memcpy(kp[i].was, r->items.items, sizeof(Item) * (size_t)kp[i].nids); kp[i].nwas = kp[i].nids; } } kp[i].skipAt = r->skipAt; kp[i].more = r->more;
       if (keepItems && r->hasDef && r->items.n) { kp[i].items = r->items; memset(&r->items, 0, sizeof r->items); } } }
   for (int i = 0; i < b->n; i++) row_clear(&b->rows[i]); b->n = 0; b->gen++;
+  if (b->kind == 2) { /* etapa-119: the Anime tab: its rows only (TMDB's Japanese animation) */
+    for (int j = 0; j < nk; j++) { itemlist_clear(&kp[j].items); free(kp[j].ids); free(kp[j].was); } free(kp);
+    for (int i = 0; i < ANIME_ROWS; i++) { ItemList al; if (anime_items(i, &al) > 0) { Row *r = row_add(b, anime_title(i), anime_wide(i), 0); if (r) { r->items = al; r->hidden = 0; } else itemlist_clear(&al); } }
+    b->rowIdx = keep && oldRow < b->n ? oldRow : 0; return; }
   int kid = !disc && prof_kid(-1); /* etapa-74: the Kids profile: its own rows, nothing else */
   if (kid) { for (int i = 0; i < KIDS_ROWS; i++) { ItemList kl; if (kids_items(i, &kl) > 0) { Row *r = row_add(b, kids_title(i), 0, 0); if (r) { r->items = kl; r->hidden = 0; } else itemlist_clear(&kl); } } }
   if (!disc && !kid) board_cw_row(b, kp, nk);
@@ -326,7 +331,7 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
     disc_catalog(); /* (settles the strip's type first) */
     disc_presets(b); /* (ready lists under the strip: Cinemeta's popular and top rated, of the strip's type and genre) */
     if (0 && disc_catalog()) { DS.askAt = app_now(); for (int i = 0; i < DS.nm; i++) sb_catalog_url(DS.m[i].url, DS.m[i].type, 100, on_disc, DUD(i)); fprintf(stderr, "[disc] %s %s (%d catalog%s)%s%s\n", FL.type, DS.m[0].title, DS.nm, DS.nm == 1 ? "" : "s", FL.genre[0] ? " · " : "", FL.genre); } } /* (one row kept for Continue Watching, or the strip) */
-  int band = !disc && live_catalogs() > 0; /* the live row holds live: its catalogs are in the hub (All channels) */
+  int band = !disc; /* etapa-119: no TV in the Lumen: live catalogs never become Home rows */
   for (int d = 0; d < nd; d++) { if (band && live_type(defs[d].type)) continue; Row *r = row_add(b, defs[d].title, 0, 0); if (!r) break; int ri = (int)(r - b->rows); r->def = defs[d]; r->hasDef = 1;
     int k = -1; for (int j = 0; j < nk && k < 0; j++) if (same_row(&kp[j], r->title, &r->def, 1)) k = j;
     if (k >= 0) { r->col = kp[k].col; if (kp[k].items.n) { r->items = kp[k].items; memset(&kp[k].items, 0, sizeof kp[k].items); r->skipAt = kp[k].skipAt; r->more = kp[k].more; r->hidden = 0; continue; } } /* (what it had, kept: not asked again) */
@@ -668,6 +673,7 @@ static void board_leave(void) {
 }
 static void enter_home(const void *p) { (void)p; board_leave(); board_enter_k(&boards[0]); }
 static void enter_disc(const void *p) { (void)p; board_leave(); board_enter_k(&boards[1]); }
+static void enter_anime(const void *p) { (void)p; board_leave(); board_enter_k(&boards[2]); }
 /* the next page when the focus is a few cards from the row's end (the official apps load a catalog's pages the same
    way, with skip); a page that brings nothing new, a 404 or hasMore false ends it; a failed one is asked again later */
 static void on_page(ItemList *l, int more, void *ud) {
@@ -722,6 +728,7 @@ static int board_key(Board *b, int k) {
 }
 static int key_home(int k) { return board_key(&boards[0], k); }
 static int key_disc(int k) { return board_key(&boards[1], k); }
+static int key_anime(int k) { return board_key(&boards[2], k); }
 static const Item *focused_cur(void) { Board *b = cur(); return b ? focused_of(b) : NULL; }
 /* the pointer on a card: the highlight moves there, the row follows as for the arrows */
 static void card_focus(int r, int c) { Board *b = cur(); if (!b || r >= b->n) return; Row *row = &b->rows[r]; if (c >= row->items.n) return; int was = topNav.active; if (!was && !spotOn(b) && r == b->rowIdx && c == row->col) return;
@@ -1044,6 +1051,7 @@ static void row_draw(Board *b, Row *r, int ri, float y, int near, float rowA) {
 }
 static void board_draw(void) {
   Board *b = cur(); if (!b) return;
+  if (b->kind == 2 && !b->n) { text_draw(tmdb_has_key() ? "Carregando animes\xe2\x80\xa6" : "Os animes precisam da chave do TMDB (Ajustes)", SB_W / 2, SB_H / 2 - 20, 34, 600, WHITE_A(200), 0, 0, ALIGN_CENTER); return; } /* etapa-119 */
   hero_draw(b);
   int disc = b->kind == 1; float sy = disc ? b->spotY.v : 0, ra0 = disc ? b->rowsA.v : 1, clipTop = disc ? ROWS_TOP + sy + FILT_H - 8 : ROWS_TOP; /* (Discover: the grid scrolls under its strip, which stays put) */
   gfx_clip_push(0, clipTop, SB_W, SB_H - clipTop);
@@ -1163,8 +1171,11 @@ int board_row_items(const char *id, const Item **items) {
 /* etapa-74: a short OK (it comes as the key goes up): on a story, the Stories; anything else as always */
 static void open_home(const Item *it) { app_open_item(it); }
 Screen homeScreen = { enter_home, NULL, key_home, board_tick, board_draw, focused_cur, open_home, NULL, board_origin };
+Screen animeScreen = { enter_anime, NULL, key_anime, board_tick, board_draw, focused_cur, open_home, NULL, board_origin }; /* etapa-119 */
+/* etapa-119: an Anime row came: the page built again (now if it is shown, else when it is opened) */
+void board_anime_ready(void) { boards[2].built = 0; if (SCR == SCR_ANIME && !player_open() && !app_overlay) board_refresh_current(); }
 Screen discScreen = { enter_disc, NULL, key_disc, board_tick, board_draw, focused_cur, NULL, NULL, board_origin };
-__attribute__((constructor)) static void board_kinds(void) { boards[0].kind = 0; boards[1].kind = 1; boards[1].featOn = 0; tween_set(&boards[1].rowsA, 1); for (int i = 0; i < 2; i++) tween_set(&boards[i].logoIn, 1); } /* Discover opens on its spotlight */
+__attribute__((constructor)) static void board_kinds(void) { boards[0].kind = 0; boards[1].kind = 1; boards[2].kind = 2; tween_set(&boards[2].logoIn, 1); boards[1].featOn = 0; tween_set(&boards[1].rowsA, 1); for (int i = 0; i < 2; i++) tween_set(&boards[i].logoIn, 1); } /* Discover opens on its spotlight */
 int board_sample(Item *out, int max, char *rowTitle, int cap) {
   int n = 0; if (cap > 0) rowTitle[0] = 0;
   for (int k = 0; k < 2 && !n; k++) { Board *b = &boards[k];

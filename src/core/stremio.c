@@ -177,6 +177,7 @@ int sb_disc_types(char (*out)[16], int max) {
   for (int f = 0; f < 3; f++) { if (a) cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat;
       if (cats) cJSON_ArrayForEach(cat, cats) { char ex[200]; if (!disc_cat_ok(cat, ex, sizeof ex)) continue; const char *t = js_str(cat, "type", "");
         if (f < 2 ? strcmp(t, first[f]) : (!strcmp(t, "movie") || !strcmp(t, "series"))) continue; /* (films, then series, then the rest as met) */
+        { extern int live_type(const char *t); if (live_type(t)) continue; } /* etapa-119: no TV in the Lumen: channels left out of Discover */
         int dup = 0; for (int i = 0; i < n && !dup; i++) dup = !strcmp(out[i], t); if (!dup && n < max) copy_str(out[n++], 16, t); } } }
   if (!n && max >= 2) { copy_str(out[0], 16, "movie"); copy_str(out[1], 16, "series"); n = 2; }
   return n;

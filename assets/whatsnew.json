@@ -1,6 +1,16 @@
 {
- "version": "118",
+ "version": "119",
  "items": [
+  {
+   "icon": "lib_all",
+   "title": "Aba Animes",
+   "text": "No lugar da TV: animes populares, no ar esta semana, novos, mais bem avaliados e filmes de anime."
+  },
+  {
+   "icon": "lib_sort",
+   "title": "Sem TV ao vivo",
+   "text": "Canais saíram do Lumen: nada de TV no Início nem no Descobrir. A ordem agora é Descobrir, Início, Animes e Biblioteca."
+  },
   {
    "icon": "lib_all",
    "title": "Biblioteca renovada",

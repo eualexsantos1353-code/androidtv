@@ -6,7 +6,7 @@
 #include "core/anim.h"
 #include "core/stremio.h"
 
-typedef enum { SCR_LOGIN = 0, SCR_HOME, SCR_DISC, SCR_LIB, SCR_DETAIL, SCR_SIM, SCR_SEARCH, SCR_SET, SCR_N } Scr;
+typedef enum { SCR_LOGIN = 0, SCR_HOME, SCR_DISC, SCR_LIB, SCR_DETAIL, SCR_SIM, SCR_SEARCH, SCR_SET, SCR_ANIME, SCR_N } Scr; /* etapa-119: SCR_ANIME, the Anime tab */
 typedef struct {
   void (*enter)(const void *params);
   void (*leave)(void);
@@ -97,9 +97,10 @@ float app_hold_k(double since);        /* 0..1 of a hold begun then, on the same
 #define NAV_SEARCH 1
 #define NAV_DISC 2
 #define NAV_HOME 3
-#define NAV_LIB 4
-#define NAV_TV 5        /* the TV tab: not a page, it opens All channels (the live hub) */
-#define NAV_CAL 6       /* etapa-71: the Calendar, a glass circle beside the clock (Right from TV) */
+#define NAV_ANIME 4     /* etapa-119: Anime, in the TV tab's place (Discover, Home, Anime, Library) */
+#define NAV_LIB 5
+#define NAV_LAST 5      /* the last of the tabs */
+#define NAV_CAL 6       /* etapa-71: the Calendar, a glass circle beside the clock (Right from Library) */
 typedef struct { int idx, active; int want; double swAt; Nudge nudge; Tween px, pw, pill; float pillShown; Tween cornerF[2], cornerS[2], dotK[2]; Tween setRot; float chipX[7], chipW[7]; Tween calF; int laidOut; } TopNav;
 extern TopNav topNav;
 void topnav_focus(void);
