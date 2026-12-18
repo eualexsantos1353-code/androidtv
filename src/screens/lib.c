@@ -46,6 +46,8 @@
 #define ROW0_Y (GRID_TOP + 36)
 #define RAIL_X 48.0f
 static int g_rowsOn; /* etapa-84: the Library in rows: the filters up top, the banner, the rows */
+static Tween g_railA; static int g_railT = -1; /* etapa-118: the filters out of sight in the rows until the focus goes up to them */
+#define RAIL_OFF (g_rowsOn ? 100.0f * (1 - g_railA.v) : 0.0f) /* (what the page moves up while they are away) */
 #define RAIL_Y (g_rowsOn ? 140.0f : 410.0f)
 static const char *F_LB[NF] = { "All", "Movies", "Series", "Collections", "In progress", "Watched", "Not watched" }; /* (what it holds first, then how far it is watched) */
 static const char *F_IC[NF] = { "lib_all", "lib_movie", "lib_series", "lib_coll", "lib_prog", "lib_seen", "lib_new" };
@@ -158,7 +160,7 @@ static const LibIt *at(int i) { return i >= 0 && i < L.n ? &L.all[L.items[i]] : 
 #define RCH 306.0f
 #define RSTEP 226.0f
 #define RROWH 384.0f
-#define RTOP 650.0f
+#define RTOP (650.0f - RAIL_OFF)
 static int HB; /* the banner's button in focus (zone 2): Watch now, My list, More info */
 static struct { int on, nr, cur, start[MAXR], len[MAXR], col[MAXR]; char title[MAXR][80]; Tween y, off[MAXR]; int built; } RW;
 static uint32_t lred(float a) { return acc_a(a); } /* etapa-117: the theme's accent (it was a red of its own) */
@@ -322,7 +324,7 @@ int lib_warm(void) {
   char bu[512]; const char *b = sb_bg_hi(&o->it, bu, sizeof bu); if (b && *b) { img_get(b, bg_w(), bg_h(), NULL); if (!img_loaded(b) && !img_failed(b)) ok = 0; }
   head_ahead(0); return ok && sb_meta_cached(o->it.type, o->it.id) != NULL;
 }
-void lib_from_bar(void) { L.zone = 0; L.ri = L.tab; paint(); }
+void lib_from_bar(void) { if (rows_mode() && L.n) { L.zone = 1; L.idx = RW.start[RW.cur] + RW.col[RW.cur]; } else { L.zone = 0; L.ri = L.tab; } paint(); } /* etapa-118: in the rows, straight to the titles (the filters wait above) */
 static const Item *focused(void) { const LibIt *o = L.zone >= 1 ? at(L.idx) : NULL; return o ? &o->it : NULL; }
 /* etapa-87: "For today": five of your titles, other ones each day: one under way, a film not seen, one of the genre you
    hold most, the one waiting longest, and one by chance */
@@ -393,6 +395,7 @@ static void tick(float dt) {
   for (int i = 0; i < NB; i++) { tween_tick(&L.bx[i], dt); tween_tick(&L.la[i], dt); tween_tick(&L.bw[i], dt); }
   pill_tick(&L.pc, dt); pill_tick(&L.ps, dt); pill_tick(&L.pf, dt); timer_tick(&L.press, dt); nudge_tick(&L.nudge, dt);
   tween_tick(&RW.y, dt); for (int r = 0; r < MAXR; r++) tween_tick(&RW.off[r], dt); /* etapa-84 (the rows had stood still) */
+  { int t = !g_rowsOn || L.zone == 0; if (t != g_railT) { if (g_railT < 0) tween_set(&g_railA, (float)t); else tween_to(&g_railA, (float)t, 0.28f, EASE_OUT); g_railT = t; } tween_tick(&g_railA, dt); } /* etapa-118 */
   tween_tick(&L.gridY, dt); tween_tick(&L.sortDot, dt); tween_tick(&L.fsc, dt); tween_tick(&L.osc, dt); tween_tick(&L.ringA, dt); timer_tick(&L.ringPop, dt); timer_tick(&L.gridIn, dt); timer_tick(&L.headIn, dt); timer_tick(&L.factsIn, dt);
   head_tick(); ys_tick(); /* etapa-117 */
 }
@@ -474,7 +477,7 @@ static void ys_calc(void) {
   char key[8]; snprintf(key, sizeof key, "p%d", prof_cur()); YS.hours = (int)(js_num(cJSON_GetObjectItem(store_node("watchStats"), key), "total", 0) / 3600 + 0.5);
 }
 static void ys_tick(void) { if (scrobble_state() == TRAKT_LINKED && !TH.pend && (!TH.askedAt || app_now() - TH.askedAt > 1800)) th_ask(); }
-#define YS_Y 252.0f
+#define YS_Y (252.0f - RAIL_OFF)
 #define YS_H 330.0f
 static void ys_draw(void) {
   float x = 48, w = SB_W - 96, y = YS_Y; gfx_rrect(x, y, w, YS_H, 36, WHITE_A(16));
@@ -527,13 +530,14 @@ static void draw(void) {
     if (L.cur.on) head_draw(&L.cur, L.factsIn.on ? &L.fprev : NULL, k, L.factsIn.on ? ease_apply(EASE_CSS_EASE, timer_x(&L.factsIn)) : 1); }
   if (melt > 0) { gfx_opacity_pop(); gfx_opacity_push(1 - 0.81f * melt); }
   /* the rail: pills under the buttons */
+  float railA = g_rowsOn ? g_railA.v : 1; if (railA < 0.999f) gfx_opacity_push(railA); /* etapa-118: fading out of the rows' way */
   float nx = L.zone == 0 ? nudge_x(&L.nudge) : 0, ny = L.zone == 0 ? nudge_y(&L.nudge) : 0;
   #define RX(px, w) (rtl ? SB_W - RAIL_X - (px) - (w) : RAIL_X + (px))
   { const Pill *ps[2] = { &L.pc, &L.ps }; for (int k = 0; k < 2; k++) { const Pill *p = ps[k]; if (p->a.v > 0.001f) { gfx_opacity_push(p->a.v); gfx_rrect(RX(p->x.v, p->w.v), RAIL_Y, p->w.v, 76, 38, WHITE_A(41)); gfx_opacity_pop(); } } }
   if (L.pf.a.v > 0.001f) { float pk = L.press.on ? (timer_x(&L.press) < 0.36f ? 1 - 0.04f * timer_x(&L.press) / 0.36f : 0.96f + 0.04f * (timer_x(&L.press) - 0.36f) / 0.64f) : 1; /* OK: the highlight gives under the press */
     float px = RX(L.pf.x.v, L.pf.w.v) + nx; gfx_opacity_push(L.pf.a.v); gfx_scale_push(pk, pk, px, RAIL_Y + 38); gfx_rrect(px, RAIL_Y + ny, L.pf.w.v, 76, 38, g_rowsOn ? lred(1) : WHITE_A(255)); gfx_scale_pop(); gfx_opacity_pop(); }
   for (int i = 0; i < NB; i++) { int f = L.zone == 0 && i == L.ri, open = is_open(i); float w = L.bw[i].v > 1 ? L.bw[i].v : btn_w(i), x = RX(L.bx[i].v, w), bxn = f ? nx : 0, byn = f ? ny : 0;
-    hit_add(x, RAIL_Y, w, 76, rail_focus, NULL, i, 0);
+    if (railA > 0.5f) hit_add(x, RAIL_Y, w, 76, rail_focus, NULL, i, 0);
     if (!open && L.la[i].v < 0.999f) gfx_circle(rtl ? x + w - 38 : x + 38, RAIL_Y + 38, 38, WHITE_A((int)(41 * (1 - L.la[i].v)))); /* a closed button: its own quiet disc */
     uint32_t fg = f && !g_rowsOn ? RGB(0x15, 0x13, 0x1c) : WHITE_A(255);
     if (f && (i == B_CAL || i == B_WALL || i == B_DIARY)) { tipOn = 1; tipX = x + 38 + bxn; tipI = i; } /* (its name: a tag under it, drawn over the cards at the end) */
@@ -550,6 +554,7 @@ static void draw(void) {
           gfx_rrect(rtl ? xx - w : xx, cy - 3.5f, w, 7, 3.5f, col_mix(col_alpha(fg, 0.32f), fg, k)); xx += dir * (w + 6); } }
       gfx_clip_pop(); gfx_opacity_pop(); } }
   #undef RX
+  if (railA < 0.999f) gfx_opacity_pop();
   /* the grid: the focused row on top, the rows around it */
   if (melt > 0) gfx_opacity_pop();
   if (rows_mode()) { if (melt > 0) gfx_opacity_push(1 - 0.81f * melt); rows_draw(melt); if (melt > 0) gfx_opacity_pop(); goto tips; } /* etapa-84: the Library's rows */

@@ -1,35 +1,20 @@
 {
- "version": "94",
+ "version": "118",
  "items": [
   {
-   "icon": "play",
-   "title": "Próximo episódio sem travar",
-   "text": "A busca antecipada das fontes voltou a funcionar: pode religar em Assistir > Reprodução."
-  },
-  {
-   "icon": "play",
-   "title": "Som em sincronia ao trocar o áudio",
-   "text": "Trocou de 5.1 para estéreo (ou o contrário)? O vídeo se ajusta no mesmo segundo."
+   "icon": "lib_all",
+   "title": "Biblioteca renovada",
+   "text": "Seu ano no topo (filmes, títulos, horas e 52 semanas) e as fileiras logo abaixo, na cor do tema."
   },
   {
    "icon": "lib_sort",
-   "title": "Fontes com letras estilizadas",
-   "text": "Nomes como 𝟒𝐊 ou 𝐃𝐮𝐛𝐥𝐚𝐝𝐨 agora contam no filtro e nos selos."
-  },
-  {
-   "icon": "lib_sort",
-   "title": "Mais rápido",
-   "text": "Pedidos iguais feitos ao mesmo tempo viram uma busca só."
+   "title": "Filtros escondidos",
+   "text": "Os filtros só aparecem quando você sobe até eles; o resto do tempo a Biblioteca fica limpa."
   },
   {
    "icon": "play",
-   "title": "AniList",
-   "text": "Episódios de anime terminados avançam sua lista no AniList (Conta > Chaves > AniList)."
-  },
-  {
-   "icon": "play",
-   "title": "Próximo episódio na hora",
-   "text": "As fontes do próximo são buscadas antes do fim; em pacotes de temporada, vem do mesmo torrent."
+   "title": "Outro player guarda o tempo",
+   "text": "Assistiu no VLC, MX ou Just Player? Ao voltar, o Lumen guarda onde você parou no Continuar assistindo."
   }
  ],
  "support": {
