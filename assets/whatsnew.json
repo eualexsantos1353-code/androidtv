@@ -1,6 +1,16 @@
 {
- "version": "121",
+ "version": "122",
  "items": [
+  {
+   "icon": "lib_all",
+   "title": "Biblioteca nova",
+   "text": "Título Biblioteca com abas Tudo, Filmes, Séries e Animes, a faixa Seu ano com ícones e as prateleiras com Ver todos."
+  },
+  {
+   "icon": "lib_sort",
+   "title": "Ordem no topo",
+   "text": "Suba até as abas e vá até o botão da direita para trocar a ordem."
+  },
   {
    "icon": "lib_all",
    "title": "Biblioteca em prateleiras",
@@ -15,16 +25,6 @@
    "icon": "lib_all",
    "title": "Animes sem desenho",
    "text": "A aba Animes agora mostra só anime."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Aba Animes",
-   "text": "No lugar da TV: animes populares, no ar esta semana, novos, mais bem avaliados e filmes de anime."
-  },
-  {
-   "icon": "play",
-   "title": "Outro player guarda o tempo",
-   "text": "Assistiu no VLC, MX ou Just Player? Ao voltar, o Lumen guarda onde você parou no Continuar assistindo."
   }
  ],
  "support": {

@@ -46,7 +46,10 @@
 #define ROW0_Y (GRID_TOP + 36)
 #define RAIL_X 48.0f
 static int g_rowsOn; /* etapa-84: the Library in rows: the filters up top, the banner, the rows */
-static int g_seeAll, g_seeF; /* etapa-121: a shelf's "See all": its filter as a grid, under its name (no banner, no filters) */
+static int g_seeAll, g_seeF;
+static int g_type, g_hi; /* etapa-122: the header's tabs (0 All, 1 Movies, 2 Series, 3 Anime; g_hi 4 the order) */
+static const char *TY_LB[4] = { "All", "Movies", "Series", "Anime" };
+#define HDR_Y 112.0f /* etapa-121: a shelf's "See all": its filter as a grid, under its name (no banner, no filters) */
 static Tween g_railA; static int g_railT = -1; /* etapa-118: the filters out of sight in the rows until the focus goes up to them */
 #define RAIL_OFF (g_rowsOn ? 100.0f * (1 - g_railA.v) : 0.0f) /* (what the page moves up while they are away) */
 #define RAIL_Y (g_rowsOn ? 140.0f : 410.0f)
@@ -121,6 +124,11 @@ static int coll_cards(void) {
     c->nIn++; if (o->year && (!c->year || o->year < c->year)) c->year = o->year; if (o->added > c->added) c->added = o->added; if (o->seen > c->seen) c->seen = o->seen; }
   return L.nall - L.nreal != before || asks;
 }
+static int type_ok(const LibIt *o) { /* etapa-122: the header's tab: anime is animation from Japan (by the details already known) */
+  if (o->ckey[0] || !g_type) return 1; if (g_type == 1) return !strcmp(o->it.type, "movie");
+  const cJSON *m = sb_meta_cached(o->it.type, o->it.id), *g; int an = 0; cJSON_ArrayForEach(g, js_arr(m, "genres")) if (cJSON_IsString(g) && (!strcasecmp(g->valuestring, "Animation") || !strcasecmp(g->valuestring, "Anime") || !strcasecmp(g->valuestring, "Animação"))) an = 1;
+  int jp = an && (strstr(js_str(m, "country", ""), "Japan") || strstr(js_str(m, "country", ""), "JP") || strstr(js_str(m, "country", ""), "Jap"));
+  if (g_type == 3) return jp; return !strcmp(o->it.type, "series") && !jp; }
 static int pass(const LibIt *o, int f) {
   if (o->ckey[0] || f == F_COLL) return o->ckey[0] && f == F_COLL; /* (a collection's card: under Collections only) */
   switch (f) { case 0: return 1; case 1: return !strcmp(o->it.type, "movie"); case 2: return !strcmp(o->it.type, "series");
@@ -142,7 +150,7 @@ static void ys_calc(void); static void ys_tick(void); /* etapa-117 */
 static void render(void) {
   free(L.items); L.items = NULL; L.n = 0; g_sk = sort_key();
   for (int t = 0; t < NF; t++) { L.counts[t] = 0; for (int j = 0; j < L.nall; j++) if (pass(&L.all[j], t)) L.counts[t]++; snprintf(L.cnt[t], sizeof L.cnt[t], "%d", L.counts[t]); }
-  int *tmp = malloc((L.nall ? L.nall : 1) * sizeof *tmp), m = 0; for (int j = 0; j < L.nall; j++) if (pass(&L.all[j], L.tab)) tmp[m++] = j;
+  int *tmp = malloc((L.nall ? L.nall : 1) * sizeof *tmp), m = 0; for (int j = 0; j < L.nall; j++) if (pass(&L.all[j], L.tab) && (!g_seeAll || type_ok(&L.all[j]))) tmp[m++] = j;
   qsort(tmp, m, sizeof *tmp, cmp); L.n = m < MAXSHOW ? m : MAXSHOW; L.items = tmp;
   if (L.idx > L.n - 1) L.idx = L.n ? L.n - 1 : 0;
   rows_off(); if (!g_seeAll && strcmp(store_get("libRows", "true"), "false")) rows_build(); /* etapa-84 */ /* (etapa-121: a See all: its grid) */
@@ -161,7 +169,7 @@ static const LibIt *at(int i) { return i >= 0 && i < L.n ? &L.all[L.items[i]] : 
 #define RCH 306.0f
 #define RSTEP 226.0f
 #define RROWH 384.0f
-#define RTOP 252.0f /* etapa-121: the shelves, right under the year's strip */
+#define RTOP 330.0f /* etapa-122: the shelves, under the header and the year's strip */
 static int HB; /* the banner's button in focus (zone 2): Watch now, My list, More info */
 static struct { int on, nr, cur, start[MAXR], len[MAXR], col[MAXR], filt[MAXR], tot[MAXR]; char title[MAXR][80]; Tween y, off[MAXR]; int built; } RW; /* filt: the shelf's filter (-1 none: no See all), tot: how many it holds */
 static uint32_t lred(float a) { return acc_a(a); } /* etapa-117: the theme's accent (it was a red of its own) */
@@ -176,7 +184,7 @@ static void rows_build(void) {
   int cap = L.nall * 4 + 8, *flat = malloc((size_t)cap * sizeof *flat), *ix = malloc((size_t)(L.nall + 1) * sizeof *ix), nf = 0, n; if (!flat || !ix) { free(flat); free(ix); return; }
   int oldCol[MAXR]; char oldT[MAXR][80]; int on = RW.nr; for (int r = 0; r < on; r++) { oldCol[r] = RW.col[r]; snprintf(oldT[r], 80, "%s", RW.title[r]); }
   RW.nr = 0; memset(RW.col, 0, sizeof RW.col);
-  #define PICK(cond) do { n = 0; for (int j = 0; j < L.nreal; j++) { const LibIt *o = &L.all[j]; if (cond) ix[n++] = j; } } while (0) /* etapa-121: (the shelves are every filter at once) */
+  #define PICK(cond) do { n = 0; for (int j = 0; j < L.nreal; j++) { const LibIt *o = &L.all[j]; if (type_ok(o) && (cond)) ix[n++] = j; } } while (0) /* etapa-121: (the shelves are every filter at once) */
   /* etapa-117: no Continue watching here: Home has it */
   { ItemList fr; memset(&fr, 0, sizeof fr); if (notify_fresh(&fr) > 0) { n = 0; /* etapa-87: your series with an episode out lately, not seen yet (Trakt's too) */
       for (int i = 0; i < fr.n; i++) for (int j = 0; j < L.nreal; j++) if (!strcmp(L.all[j].it.id, fr.items[i].id)) { int dup = 0; for (int q = 0; q < n; q++) dup |= ix[q] == j; if (!dup) ix[n++] = j; break; }
@@ -196,7 +204,7 @@ static void rows_build(void) {
   for (int r = 0; r < RW.nr; r++) for (int q = 0; q < on; q++) if (!strcmp(RW.title[r], oldT[q])) { RW.col[r] = oldCol[q] < RW.len[r] ? oldCol[q] : RW.len[r] - 1; break; } /* (each row keeps its place across a refresh) */
   RW.cur = 0; for (int r = 0; keep[0] && r < RW.nr; r++) if (!strcmp(RW.title[r], keep)) { RW.cur = r; break; }
   free(ix); free(L.items); L.items = flat; L.n = nf; RW.on = 1; if (!RW.built) { RW.built = 1; tween_set(&RW.y, 0); }
-  L.idx = RW.nr ? RW.start[RW.cur] + RW.col[RW.cur] : 0; g_rowsOn = RW.nr > 0;
+  L.idx = RW.nr ? RW.start[RW.cur] + RW.col[RW.cur] : 0; g_rowsOn = RW.nr > 0 || g_type; /* (a tab with nothing: the header stays) */
 }
 static void rows_off(void) { RW.on = 0; g_rowsOn = 0; }
 static int rows_mode(void) { return RW.on && RW.nr > 0; }
@@ -347,12 +355,14 @@ static void see_all(int f) { g_seeAll = 1; g_seeF = f; L.tab = f; L.idx = 0; L.z
 static void see_back(void) { int f = g_seeF; g_seeAll = 0; L.tab = 0; L.zone = 1; render(); for (int r = 0; r < RW.nr; r++) if (RW.filt[r] == f) { RW.cur = r; break; } if (rows_mode()) L.idx = RW.start[RW.cur] + (RW.col[RW.cur] < RW.len[RW.cur] ? RW.col[RW.cur] : RW.len[RW.cur] - 1); paint(); }
 static int key(int k) {
   if (g_seeAll && k == K_BACK) { see_back(); return 1; } /* etapa-121: Back from See all: the shelves again, on that shelf */
-  if (L.zone == 0 && rows_mode()) { /* etapa-121: the year's strip: OK changes the order, Down to the shelves */
-    if (k == K_OK) { int si = (sort_key() + 1) % 4; store_set("libSort", S_KEY[si]); sound_play(SND_FILTER); render(); paint(); return 1; }
-    if (k == K_DOWN) { L.zone = 1; L.idx = RW.start[RW.cur] + (RW.col[RW.cur] < RW.len[RW.cur] ? RW.col[RW.cur] : RW.len[RW.cur] - 1); sound_play(SND_FOCUS); paint(); return 1; }
+  if (L.zone == 0 && (rows_mode() || g_rowsOn)) { /* etapa-122: the header: All / Movies / Series / Anime, then the order */
+    if (k == K_RIGHT || k == K_LEFT) { int h = g_hi + (k == K_RIGHT ? 1 : -1); if (h < 0 || h > 4) { nudge_start(&L.nudge, k); return 1; } g_hi = h; sound_play(SND_FILTER);
+      if (h < 4 && h != g_type) { g_type = h; render(); } paint(); return 1; }
+    if (k == K_OK && g_hi == 4) { int si = (sort_key() + 1) % 4; store_set("libSort", S_KEY[si]); sound_play(SND_FILTER); render(); paint(); return 1; }
+    if (k == K_DOWN || k == K_OK) { if (rows_mode()) { L.zone = 1; L.idx = RW.start[RW.cur] + (RW.col[RW.cur] < RW.len[RW.cur] ? RW.col[RW.cur] : RW.len[RW.cur] - 1); sound_play(SND_FOCUS); } else nudge_start(&L.nudge, k); paint(); return 1; }
     if (k == K_UP) { topnav_focus(); return 1; }
     if (k == K_BACK) return 0;
-    if (k == K_LEFT || k == K_RIGHT) nudge_start(&L.nudge, k); return 1; }
+    return 1; }
   if (L.zone == 0) {
     int r0 = L.ri;
     if (k == K_RIGHT) { if (L.ri < NB - 1) L.ri++; else nudge_start(&L.nudge, k); }
@@ -381,7 +391,7 @@ static int key(int k) {
     if (k == K_RIGHT) { if (RW.col[r] < RW.len[r] - 1 + more) RW.col[r]++; else nudge_start(&L.nudge, k); }
     else if (k == K_LEFT) { if (RW.col[r] > 0) RW.col[r]--; else nudge_start(&L.nudge, k); }
     else if (k == K_DOWN) { if (r < RW.nr - 1) RW.cur++; else nudge_start(&L.nudge, k); }
-    else if (k == K_UP) { if (r > 0) RW.cur--; else { L.zone = 0; L.ri = L.tab; } }
+    else if (k == K_UP) { if (r > 0) RW.cur--; else { L.zone = 0; L.ri = L.tab; g_hi = g_type; } }
     else if (k == K_PLAY || k == K_PLAYPAUSE) { const LibIt *o = at(L.idx); if (o) lib_open(&o->it); return 1; } /* play: straight on (resumes where it was) */
     else if (k == K_BACK) { if (RW.cur > 0) { RW.cur = 0; } else { L.zone = 0; L.ri = L.tab; } } /* back: to the top, then to the filters */
     else return 1;
@@ -489,30 +499,48 @@ static void ys_calc(void) {
   char key[8]; snprintf(key, sizeof key, "p%d", prof_cur()); YS.hours = (int)(js_num(cJSON_GetObjectItem(store_node("watchStats"), key), "total", 0) / 3600 + 0.5);
 }
 static void ys_tick(void) { if (scrobble_state() == TRAKT_LINKED && !TH.pend && (!TH.askedAt || app_now() - TH.askedAt > 1800)) th_ask(); }
-#define YS_Y 118.0f
+#define YS_Y 206.0f
 #define YS_H 92.0f
-static void ys_draw(void) { /* etapa-121: one strip: your year, then the order (focused from the first shelf: OK changes it) */
-  float x = 48, w = SB_W - 96, y = YS_Y; int f = L.zone == 0 && !topNav.active; gfx_rrect(x, y, w, YS_H, YS_H / 2, f ? WHITE_A(46) : WHITE_A(16)); if (f) gfx_ring(x, y, w, YS_H, YS_H / 2, 3, acc_a(1));
+static void hdr_draw(void) { /* etapa-122: the page's header: its name, the tabs, the order */
+  int z0 = L.zone == 0 && !topNav.active;
+  gfx_rrect(62, HDR_Y + 10, 8, 58, 4, acc_a(1)); text_draw(T("Library"), 88, HDR_Y, 54, 800, WHITE_A(255), -1, 0, ALIGN_LEFT);
+  float tw[4], tot = 0; for (int i = 0; i < 4; i++) { tw[i] = text_width(T(TY_LB[i]), 28, 600, 0) + 64; tot += tw[i]; }
+  float sx = SB_W - 48 - 72, gx = sx - 24 - tot - 12, gy = HDR_Y + 8; gfx_rrect(gx, gy, tot + 12, 72, 36, WHITE_A(16));
+  float x = gx + 6; for (int i = 0; i < 4; i++) { int sel = i == g_type, f = z0 && g_hi == i; if (sel) gfx_rrect(x, gy + 6, tw[i], 60, 30, acc_a(1)); if (f) gfx_ring(x - 2, gy + 4, tw[i] + 4, 64, 32, 3, WHITE_A(255));
+    text_draw(T(TY_LB[i]), x + tw[i] / 2, gy + 36 - 17, 28, sel || f ? 700 : 500, WHITE_A(sel || f ? 255 : 190), 0, 0, ALIGN_CENTER); x += tw[i]; }
+  int fs = z0 && g_hi == 4; gfx_circle(sx + 36, gy + 36, 36, fs ? WHITE_A(255) : WHITE_A(16)); icon_draw("lib_sort", sx + 36 - 17, gy + 36 - 17, 34, fs ? RGB(0x15, 0x13, 0x1c) : WHITE_A(220));
+  if (fs) text_draw(T(S_LB[sort_key()]), sx + 72, gy + 96, 22, 600, WHITE_A(200), 0, 0, ALIGN_RIGHT);
+}
+static void ys_draw(void) { /* etapa-122: the year's strip: icons, the numbers, the last weeks as bars */
+  float x = 48, w = SB_W - 96, y = YS_Y, cy = y + YS_H / 2; gfx_rrect(x, y, w, YS_H, 30, WHITE_A(14)); gfx_ring(x, y, w, YS_H, 30, 1.5f, WHITE_A(22));
   char t[64]; time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); snprintf(t, sizeof t, "%s %d", T("Your year in numbers"), tn.tm_year + 1900);
-  float cx = x + 40, ty = y + YS_H / 2; cx += text_draw(t, cx, ty - 19, 30, 800, WHITE_A(255), -0.3f, 0, ALIGN_LEFT) + 44;
-  const char *lb[3] = { T("films"), T("titles"), T("hours") }; int v[3] = { YS.films, YS.titles, YS.hours };
-  for (int i = 0; i < 3; i++) { char n[16]; snprintf(n, sizeof n, "%d", v[i]); cx += text_draw(n, cx, ty - 24, 40, 800, WHITE_A(255), -0.5f, 0, ALIGN_LEFT) + 10; cx += text_draw(lb[i], cx, ty - 15, 26, 500, WHITE_A(150), 0, 0, ALIGN_LEFT) + 40; }
-  const char *so = T(S_LB[sort_key()]); float sw = text_width(so, 26, 600, 0); text_draw(so, x + w - 40, ty - 16, 26, 600, WHITE_A(f ? 255 : 170), 0, 0, ALIGN_RIGHT); icon_draw("lib_sort", x + w - 40 - sw - 46, ty - 17, 34, WHITE_A(f ? 255 : 170));
+  icon_draw("lib_cal", x + 40, cy - 20, 40, acc_a(1)); text_draw(t, x + 100, cy - 19, 32, 800, WHITE_A(255), -0.3f, 0, ALIGN_LEFT);
+  const char *ic[3] = { "lib_movie", "lib_series", "lib_prog" }, *lb[3] = { T("films"), T("titles"), T("watched (hours)") }; char v[3][16];
+  snprintf(v[0], 16, "%d", YS.films); snprintf(v[1], 16, "%d", YS.titles); snprintf(v[2], 16, "%dh", YS.hours);
+  float seg = (w - 640 - 260) / 3.0f; for (int i = 0; i < 3; i++) { float bx = x + 560 + i * seg; gfx_rect(bx - 40, y + 18, 2, YS_H - 36, WHITE_A(26));
+    icon_draw(ic[i], bx, cy - 20, 40, acc_a(1)); text_draw(v[i], bx + 62, cy - 32, 36, 800, WHITE_A(255), -0.5f, 0, ALIGN_LEFT); text_draw(lb[i], bx + 62, cy + 8, 22, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); }
+  int mx = 1; for (int i = 40; i < 52; i++) if (YS.wk[i] > mx) mx = YS.wk[i];
+  for (int i = 0; i < 12; i++) { int k = YS.wk[40 + i]; float h = 8 + 40.0f * k / mx, bx = x + w - 40 - (12 - i) * 18; gfx_rrect(bx, cy + 24 - h, 10, h, 5, k ? acc_a(0.5f + 0.5f * k / mx) : WHITE_A(30)); }
 }
 static void hero_focus(int i, int b) { (void)b; topNav.active = 0; if (L.zone != 2 || HB != i) { L.zone = 2; HB = i; paint(); } }
 static void rows_draw(float melt) {
   (void)melt; float scroll = RW.y.v; int foc0 = L.zone == 1;
-  ys_draw(); /* etapa-117: your year in place of the banner and its buttons */
+  hdr_draw(); ys_draw(); /* etapa-122: the header, then your year */
   gfx_clip_push(0, RTOP - 14, SB_W, SB_H - RTOP + 14);
   float gx = L.zone == 1 ? nudge_x(&L.nudge) : 0, gyn = L.zone == 1 ? nudge_y(&L.nudge) : 0;
   for (int r = 0; r < RW.nr; r++) { float y = RTOP + (r - scroll) * RROWH; if (y > SB_H || y + RROWH < RTOP - 40) continue;
     int isR = r == RW.cur; float ra = r < scroll - 0.02f ? clampf(1 - (scroll - r) * 1.6f, 0, 1) : 1; if (ra <= 0.01f) continue; gfx_opacity_push(ra);
-    { float tw = text_draw(RW.title[r], 62, y, 30, 800, WHITE_A(isR && foc0 ? 255 : 200), -0.3f, 0, ALIGN_LEFT); char c[16]; snprintf(c, sizeof c, "%d", RW.tot[r]); text_draw(c, 62 + tw + 14, y + 5, 22, 600, WHITE_A(110), 0, 0, ALIGN_LEFT); }
+    { int fl = RW.filt[r]; float tx = 62; if (fl >= 0) { icon_draw(F_IC[fl], 62, y - 2, 38, acc_a(isR && foc0 ? 1 : 0.8f)); tx = 116; } /* etapa-122: the shelf's icon, a count pill, See all at the right */
+      float tw = text_draw(RW.title[r], tx, y - 4, 34, 800, WHITE_A(isR && foc0 ? 255 : 215), -0.3f, 0, ALIGN_LEFT); char c[32]; snprintf(c, sizeof c, "%d %s", RW.tot[r], T("titles"));
+      float cw = text_width(c, 22, 600, 0) + 28; gfx_rrect(tx + tw + 16, y, cw, 36, 18, acc_a(0.28f)); text_draw(c, tx + tw + 16 + 14, y + 6, 22, 600, WHITE_A(235), 0, 0, ALIGN_LEFT);
+      if (fl >= 0 && RW.tot[r] > RW.len[r]) text_draw(T("See all \xe2\x86\x92"), SB_W - 62, y + 2, 26, 700, acc_a(1), 0, 0, ALIGN_RIGHT); }
     float cy = y + 50, off = RW.off[r].v; int c0 = (int)(off / RSTEP) - 1; if (c0 < 0) c0 = 0;
     int near = r >= RW.cur - 1 && r <= RW.cur + 2;
     for (int pass = 0; pass < 2; pass++) for (int c = c0; c < RW.len[r] && c < c0 + 11; c++) { float x = 62 + c * RSTEP - off; if (x > SB_W) break; if (x + RCW < 0) continue;
       int f = foc0 && isR && c == RW.col[r]; if (pass != f) continue; const LibIt *o = at(RW.start[r] + c); if (!o) continue;
-      if (f) { float sc = 1.08f; gfx_offset_push(gx, gyn); gfx_scale_push(sc, sc, x + RCW / 2, cy + RCH / 2); rcard(o, x, cy, 1, 1, 1); gfx_scale_pop(); gfx_offset_pop(); }
+      if (f) { float sc = 1.08f; gfx_offset_push(gx, gyn); gfx_scale_push(sc, sc, x + RCW / 2, cy + RCH / 2); gfx_ring(x - 7, cy - 7, RCW + 14, RCH + 14, 28, 4, acc_a(0.9f)); rcard(o, x, cy, 1, 1, 1);
+        if (RW.filt[r] == 4) { float pw = RCW - 24; gfx_rrect(x + 12, cy + RCH - 58, pw, 44, 22, acc_a(1)); text_draw(T("Continue"), x + 12 + pw / 2, cy + RCH - 58 + 10, 22, 700, WHITE_A(255), 0, 0, ALIGN_CENTER); } /* etapa-122 */
+        gfx_scale_pop(); gfx_offset_pop(); }
       else rcard(o, x, cy, near, 0, 0);
       if (pass == 0 || f) hit_add(x, cy, RCW, RCH, card_focus, NULL, RW.start[r] + c, 0); }
     if (RW.filt[r] >= 0 && RW.tot[r] > RW.len[r]) { float x = 62 + RW.len[r] * RSTEP - off; if (x < SB_W) { int f = foc0 && isR && RW.col[r] >= RW.len[r]; /* etapa-121: See all */
@@ -573,6 +601,7 @@ static void draw(void) {
   norail:
   /* the grid: the focused row on top, the rows around it */
   if (melt > 0) gfx_opacity_pop();
+  if (g_rowsOn && !rows_mode()) { hdr_draw(); ys_draw(); text_draw(T("Nothing in this tab yet"), SB_W / 2, 600, 32, 600, WHITE_A(190), 0, 0, ALIGN_CENTER); goto tips; } /* etapa-122: a tab with nothing */
   if (rows_mode()) { if (melt > 0) gfx_opacity_push(1 - 0.81f * melt); rows_draw(melt); if (melt > 0) gfx_opacity_pop(); goto tips; } /* etapa-84: the Library's rows */
   gfx_clip_push(34, GRID_TOP, SB_W - 34, SB_H - GRID_TOP);
   if (!L.n) { float y = GRID_TOP + 14 + 30; int any = L.nall > 0;
