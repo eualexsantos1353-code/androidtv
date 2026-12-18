@@ -1,6 +1,21 @@
 {
- "version": "122",
+ "version": "123",
  "items": [
+  {
+   "icon": "lib_prog",
+   "title": "Suas estatísticas",
+   "text": "Na Biblioteca, desça até a faixa Seu ano e aperte OK: horas por mês, gêneros, dia favorito, mais assistidos, maior maratona e horário favorito."
+  },
+  {
+   "icon": "lib_all",
+   "title": "Cores de cada título",
+   "text": "A Biblioteca muda de cor conforme o filme ou série em foco, como o resto do Lumen."
+  },
+  {
+   "icon": "lib_all",
+   "title": "Minha coleção",
+   "text": "Uma prateleira com tudo da sua lista, na ordem escolhida, com Ver todos."
+  },
   {
    "icon": "lib_all",
    "title": "Biblioteca nova",
@@ -10,21 +25,6 @@
    "icon": "lib_sort",
    "title": "Ordem no topo",
    "text": "Suba até as abas e vá até o botão da direita para trocar a ordem."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Biblioteca em prateleiras",
-   "text": "Sem botões: Em andamento, Não assistidos, Filmes, Séries, Assistidos e Coleções, cada um na sua fileira, com Ver todos no fim."
-  },
-  {
-   "icon": "lib_sort",
-   "title": "Ordem no topo",
-   "text": "Suba até a faixa Seu ano e aperte OK para trocar a ordem."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Animes sem desenho",
-   "text": "A aba Animes agora mostra só anime."
   }
  ],
  "support": {
