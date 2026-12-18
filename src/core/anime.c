@@ -53,7 +53,9 @@ static void on_list(int st, const unsigned char *b, size_t len, void *ud) {
 static void ask(int k) {
   if (!tmdb_has_key()) return; ARow *A = &R[k];
   A->askedAt = app_now(); A->gen++; A->n = 0; char p[400], a[16], z[16];
-  const char *base = "with_genres=16&with_original_language=ja&include_adult=false";
+  /* etapa-120: only anime, no cartoons: TMDB's "anime" keyword (210024), made in Japan, and for series not the Kids genre (10762) */
+  const char *base = k == 4 ? "with_genres=16&with_keywords=210024&with_original_language=ja&include_adult=false"
+                            : "with_genres=16&with_keywords=210024&with_original_language=ja&with_origin_country=JP&without_genres=10762&include_adult=false";
   if (k == 0) snprintf(p, sizeof p, "/discover/tv?language=%s&%s&sort_by=popularity.desc", i18n_lang(), base);
   else if (k == 1) { day(a, sizeof a, -6); day(z, sizeof z, 1); snprintf(p, sizeof p, "/discover/tv?language=%s&%s&sort_by=popularity.desc&air_date.gte=%s&air_date.lte=%s", i18n_lang(), base, a, z); }
   else if (k == 2) { day(a, sizeof a, -150); snprintf(p, sizeof p, "/discover/tv?language=%s&%s&sort_by=popularity.desc&first_air_date.gte=%s", i18n_lang(), base, a); }
@@ -63,7 +65,7 @@ static void ask(int k) {
 }
 int anime_items(int k, ItemList *out) {
   memset(out, 0, sizeof *out); if (k < 0 || k >= ANIME_ROWS) return 0; ARow *A = &R[k];
-  if (!A->askedAt || app_now() - A->askedAt > 6 * 3600) ask(k);
+  if (!A->askedAt || app_now() - A->askedAt > 6 * 3600) ask(k); /* (asked again with the app open: a new version starts empty) */
   if (!A->ready.n) return 0;
   out->items = calloc((size_t)A->ready.n, sizeof(Item)); if (!out->items) return 0;
   memcpy(out->items, A->ready.items, (size_t)A->ready.n * sizeof(Item)); out->n = out->total = A->ready.n; return out->n;
