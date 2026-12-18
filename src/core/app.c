@@ -81,11 +81,22 @@ void (*app_play_hook)(const Stream *s, const char *type, const char *id, const c
 #ifdef SB_ANDROIDTV
 void plat_open_external_video(const char *url, const char *title, double startSec);
 #endif
+/* etapa-117: what went to another player, so where it stopped (it tells when it closes) goes into Continue watching */
+static struct { int on, has; char id[SB_ID], vid[SB_VID]; Item it; } EXT;
+void app_external_note(const char *id, const char *vid, const Item *it) { memset(&EXT, 0, sizeof EXT); EXT.on = 1; snprintf(EXT.id, sizeof EXT.id, "%s", id ? id : ""); snprintf(EXT.vid, sizeof EXT.vid, "%s", vid ? vid : ""); if (it && it->id[0]) { EXT.it = *it; EXT.has = 1; } }
+void app_external_back(double pos, double dur, int ended) {
+  if (!EXT.on || !EXT.id[0]) return; EXT.on = 0;
+  if (ended && dur > 0) pos = dur; if (pos <= 5000) { fprintf(stderr, "[external] back with no place (%.0f ms)\n", pos); return; } /* (players that say nothing: as it was) */
+  if (!EXT.has && !lib_get(EXT.id)) return; /* (not in the library and nothing to name it with) */
+  lib_set_progress(EXT.id, EXT.has ? &EXT.it : NULL, EXT.vid, pos, dur > 0 ? dur : 0, 1);
+  int m = (int)(pos / 60000); char t[96]; snprintf(t, sizeof t, ended ? "Assistido até o fim no outro player" : "Continuar de %d:%02d", m / 60, m % 60); if (!ended && m < 60) snprintf(t, sizeof t, "Continuar de %d min", m);
+  toast(t, 3000, NULL); fprintf(stderr, "[external] %s at %.0f / %.0f ms\n", EXT.id, pos, dur);
+}
 void app_play(const Stream *s, const char *type, const char *id, const char *vid, int fromStart) { if (!s->url[0]) { app_open_external(s->ext, s->name); return; }
 #ifdef SB_ANDROIDTV
   if (!strcmp(store_get("playerMode", "internal"), "external") && !strncmp(s->url, "http", 4) && !live_type(type)) { /* etapa-90: Settings > Advanced > Player: another one */
     double at = 0; if (!fromStart) { const cJSON *st = js_obj(lib_get(id), "state"); if (!strcmp(js_str(st, "video_id", id), vid)) at = js_num(st, "timeOffset", 0) / 1000.0; }
-    plat_open_external_video(s->url, s->name, at); return; }
+    app_external_note(id, vid, NULL); plat_open_external_video(s->url, s->name, at); return; }
 #endif
   if (btr_under()) btr_handover(); else btr_release(); /* a trailer on: the player's art comes over it, then it goes */ /* one decoder: the background trailer lets go first */ if (app_play_hook) app_play_hook(s, type, id, vid, fromStart); else toast(T("Could not play"), 2000, NULL); }
 static char fromStartOnce[160];

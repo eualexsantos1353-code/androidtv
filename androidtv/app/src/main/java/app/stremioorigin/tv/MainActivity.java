@@ -122,8 +122,17 @@ public class MainActivity extends SDLActivity {
             return true;
         } catch (Throwable t) { log("[voice] " + t); return false; }
     }
+    private static final int EXT_REQ = 4713; private static volatile String extRes;
     @Override
     protected void onActivityResult(int req, int res, android.content.Intent data) {
+        if (req == EXT_REQ) { /* etapa-117: the other player closed: where it stopped and how long it is (ms), for Continue watching */
+            long pos = -1, dur = -1;
+            if (data != null) { try { pos = data.getIntExtra("position", -1); dur = data.getIntExtra("duration", -1); } catch (Throwable t) { }
+                if (pos < 0) try { pos = data.getLongExtra("extra_position", -1); dur = data.getLongExtra("extra_duration", -1); } catch (Throwable t) { } }
+            String end = data != null ? data.getStringExtra("end_by") : null; /* MX/Just: "playback_completion" when it played to the end */
+            extRes = pos + "," + dur + "," + ("playback_completion".equals(end) ? 1 : 0); log("[external] back: " + extRes);
+            return;
+        }
         if (req == VOICE_REQ) {
             if (res == RESULT_OK && data != null) { java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS); if (r != null && !r.isEmpty()) { voice = r.get(0); log("[voice] heard " + voice.length() + " characters"); } }
             return;
@@ -136,6 +145,7 @@ public class MainActivity extends SDLActivity {
         if (what == 3) { String s = params; params = null; return s == null ? "" : s; }
         if (what == 4) { String s = typedQ.poll(); return s == null ? "" : s; }
         if (what == 5) { String s = voice; voice = null; return s == null ? "" : s; }
+        if (what == 6) { String s = extRes; extRes = null; return s == null ? "" : s; }
         int t = trim; trim = 0; return t == 0 ? "" : String.valueOf(t);
     }
     /* the TV's home-screen rows (src/platform/androidtv/homerows_atv.c sends the list when it changes): HomeRows */
@@ -180,8 +190,8 @@ public class MainActivity extends SDLActivity {
         a.runOnUiThread(() -> { try {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW);
             i.setDataAndType(Uri.parse(url), "video/*"); i.putExtra("title", title); i.putExtra("position", (int) startMs); i.putExtra("return_result", true);
-            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-            a.startActivity(android.content.Intent.createChooser(i, title));
+            /* etapa-117: for a result (not a new task): where it stopped comes back (MX/Just Player "position", VLC "extra_position") */
+            a.startActivityForResult(android.content.Intent.createChooser(i, title), EXT_REQ);
         } catch (Throwable e) { log("[external] " + e); } });
     }
     public static void updateStart(final String url, final String sha) {

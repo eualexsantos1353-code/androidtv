@@ -1158,6 +1158,7 @@ static void open_external_now(void) {
 #ifdef SB_ANDROIDTV
   if (strncmp(P.url, "http", 4)) { toast(T("Torrents play only here"), 2500, NULL); return; }
   char t[300]; if (episodic() && P.episode > 0) snprintf(t, sizeof t, "%s S%d:E%d", P.name, P.season, P.episode); else snprintf(t, sizeof t, "%s", P.name);
+  { extern void app_external_note(const char *id, const char *vid, const Item *it); Item it = lib_item(); app_external_note(P.id, P.vid, &it); }
   plat_open_external_video(P.url, t, video_time()); close_player(0, 0);
 #endif
 }
