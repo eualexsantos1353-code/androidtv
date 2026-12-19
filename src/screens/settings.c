@@ -96,7 +96,7 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" }, { "adaptive", "F
 #define MAXROWS 128 /* etapa-108: 48 left the later catalogs out of Organize Home */
 static Setting profS[3], orgHS[MAXROWS], orgSS[MAXROWS], sfS[6];
 static Setting advS[6], liveRowOpt, playerOpt, glassOpt, trayOpt; /* etapa-89: Advanced: the IPTV list */
-static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[8], lookS[15], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[12];
+static Setting playBase[20], playS[17], seekS[6], subsS[15], audS[9], lookS[15], langS[44], langOpt, keyS[20], extS[90], ballS[3], traktS[6], addonS[80], acctS[1], supS[12];
 static Cat cats[NCAT]; static int ncat; /* (Keys leaves when this build carries every key) */
 static int cat_ix(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; }
 static int prof_opts(void); static int org_opts(char area); static int addon_opts(void); static void org_dirty(void);
@@ -379,14 +379,15 @@ static void build(void) {
     set_s(&audS[5], "audioStereo", "Stereo sound", "5.1 and 7.1 folded into 2 channels with clear voices: for TV speakers or a 2-channel soundbar. From the next title", OO, 2, "false");
     set_s(&audS[6], "nightMode", "Night mode", "Quiet lines up, loud bangs down", OO, 2, "false");
     set_s(&audS[7], "volBoost", "Volume boost", "For a film mixed too low", BOO, 4, "0"); } /* etapa-109 */
+  set_s(&audS[8], "audAllTracks", "Every audio track", "Off: the audio list shows only Portuguese and the original language (Japanese in anime)", OO, 2, "false"); /* etapa-125 */
   set_s(&lookS[0], "accent", "Accent colour", "Dynamic: the colours of the title you open", ACCENT_OPTS, 20, "logo"); /* first, right under its picture */
   set_s(&lookS[2], "clockFormat", "Clock", "24-hour or 12-hour time, everywhere the app shows it", CLOCKO, 2, "24");
   if (!strcmp(store_get("uiRes", "full"), "auto")) store_set("uiRes", "full");
   set_s(&lookS[5], "uiZoom", "Text size", "The words everywhere in the app, bigger. Restart the app to apply", ZOOMO, 4, "100");
   set_s(&lookS[4], "uiRes", "Picture quality", "Restart the app to apply. High (1440p) is for 4K TVs and can slow the app down", RESO, 3, "full");
   set_s(&lookS[3], "spoilers", "Spoilers", "", SPOILO, 3, "off"); /* the episodes not watched yet: their stills blurred, and their descriptions too if asked */
-  { static const Opt TH[] = { { "lumen", "Lumen (purple)" }, { "night", "Night blue" }, { "cinema", "Cinema red" }, { "forest", "Forest green" }, { "gold", "Gold" }, { "graphite", "Graphite" }, { "amoled", "AMOLED (pure black)" } }; /* etapa-73 */
-    set_s(&lookS[8], "theme", "Theme", "The page\xe2\x80\x99s colour and an accent that goes with it", TH, 7, "lumen"); }
+  { static const Opt TH[] = { { "lumen", "Lumen (purple)" }, { "night", "Night blue" }, { "cinema", "Cinema red" }, { "forest", "Forest green" }, { "gold", "Gold" }, { "graphite", "Graphite" }, { "amoled", "AMOLED (pure black)" }, { "frost", "Frost (monochrome)" } }; /* etapa-73 */
+    set_s(&lookS[8], "theme", "Theme", "The page\xe2\x80\x99s colour and an accent that goes with it", TH, 8, "lumen"); }
   set_s(&lookS[6], "bgMotion", "Living backdrop", "The picture behind Home moves very slowly, as if alive", OO, 2, "true"); /* etapa-79 */
   set_s(&lookS[9], "seasonal", "Seasonal themes", "Snow in December, fireworks at New Year, confetti at Carnival, leaves at Halloween", OO, 2, "true");
   set_s(&lookS[10], "posterFly", "Poster opening", "Opening a title, its poster grows from the card into the page", OO, 2, "true");
@@ -409,7 +410,7 @@ static void build(void) {
     { "Watch", "Playback", "set_play", "Best stream, next episode, picture size", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "Watch", "Seek bar", "set_seek", "Seek step, chapters, previews", NULL, seekS, 4, 0 },
     { "Watch", "Subtitles", "set_subs", "Language, size, font, colour", "subs", subsS, 15, 0 },
-    { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 8, 0 },
+    { "Watch", "Audio", "set_aud", "Default audio language, DTS, dubbed sound, interface sounds", NULL, audS, 9, 0 },
     { "Watch", "Filter streams", "set_sf", "Only 4K, only dubbed, no cinema copies", NULL, sfS, nsf, 0 },
     { "Screens", "Football & weather", "set_look", "Your team's live score and goals, the weather", NULL, ballS, nball, 0 }, /* etapa-106 */
     { "Screens", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 12, 0 },

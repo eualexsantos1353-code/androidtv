@@ -167,9 +167,9 @@ float nudge_y(const Nudge *n) { return n->dy * nudge_k(n); }
 
 /* ---- etapa-73: themes: the page's colour and an accent that goes with it ---- */
 uint32_t PAGE_C = RGB(12, 11, 17);
-const char *THEME_KEYS[7] = { "lumen", "night", "cinema", "forest", "gold", "graphite", "amoled" }; /* etapa-111: AMOLED, a black page */
-static const uint32_t THEME_PAGE[7] = { 0x0c0b11, 0x080c1a, 0x0a0808, 0x07110d, 0x14100a, 0x0e0e10, 0x000000 }; /* etapa-87: Cinema nearly black */
-static const char *THEME_ACC[7] = { "purple", "blue", "red", "emerald", "gold", "graphite", NULL }; /* (AMOLED keeps the accent you have) */
+const char *THEME_KEYS[8] = { "lumen", "night", "cinema", "forest", "gold", "graphite", "amoled", "frost" }; /* etapa-125: Frost (as Hiemal): monochrome, the posters the only colour */ /* etapa-111: AMOLED, a black page */
+static const uint32_t THEME_PAGE[8] = { 0x0c0b11, 0x080c1a, 0x0a0808, 0x07110d, 0x14100a, 0x0e0e10, 0x000000, 0x0b0d10 }; /* etapa-87: Cinema nearly black */
+static const char *THEME_ACC[8] = { "purple", "blue", "red", "emerald", "gold", "graphite", NULL, "graphite" }; /* (AMOLED keeps the accent you have) */
 /* ---- accent ---- */
 uint32_t ACC, ACC2, ACC3, ACC_D, ACC_FG;
 const char *ACCENT_KEYS[18] = { "purple", "violet", "fuchsia", "pink", "rose", "red", "orange", "amber", "gold", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "graphite" };
@@ -289,10 +289,11 @@ static void phone_play_tick(void) {
   DetailParams p; memset(&p, 0, sizeof p); p.it = it; snprintf(p.it.videoId, sizeof p.it.videoId, "%s", vid);
   if (best_on()) { app_go(SCR_DETAIL, &p, 0); player_choose_best(ty, id, vid); } else { p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); }
   toast(T1("From the phone: {t}", "t", nm), 2500, NULL); }
-int theme_amoled(void) { return !strcmp(store_get("theme", "lumen"), "amoled"); } /* etapa-114 */
+int theme_amoled(void) { return !strcmp(store_get("theme", "lumen"), "amoled"); }
+static int theme_frost(void) { return !strcmp(store_get("theme", "lumen"), "frost"); } /* etapa-125: no coloured glows either */ /* etapa-114 */
 void theme_apply(void) {
   if (strcmp(store_get("e87cinema", ""), "1")) { store_set("e87cinema", "1"); store_set("theme", "cinema"); store_set("accent", "red"); } /* etapa-87: red and black, once (any theme can still be chosen) */
-  const char *t = store_get("theme", "lumen"); int k = 0; for (int i = 0; i < 7; i++) if (!strcmp(t, THEME_KEYS[i])) k = i;
+  const char *t = store_get("theme", "lumen"); int k = 0; for (int i = 0; i < 8; i++) if (!strcmp(t, THEME_KEYS[i])) k = i;
   uint32_t c = THEME_PAGE[k]; PAGE_C = RGB((c >> 16) & 255, (c >> 8) & 255, c & 255);
   static int started; if (!started) { started = 1; return; } /* (at start only the page: the accent is whatever was chosen last, a theme or by hand) */
   if (THEME_ACC[k] && strcmp(store_get("accent", "logo"), THEME_ACC[k])) { store_set("accent", THEME_ACC[k]); accent_apply(); } /* a theme chosen: its accent */
@@ -1151,7 +1152,7 @@ void app_ambient_guide(int mode) { ambGuide = mode; }
 /* the phone's words landed: the glows surge in towards the middle and spring back */
 void app_glow_kick(void) { orbs_pulse(ORB_PHONE, 1); }
 static void ambient_draw(void) {
-  int srch = SCR == SCR_SEARCH && !ambGuide, want = (SCR == SCR_SET || srch || ambGuide == 1) && !theme_amoled(); Orbs *o = orbs_app(); /* etapa-114: AMOLED: no coloured glows */
+  int srch = SCR == SCR_SEARCH && !ambGuide, want = (SCR == SCR_SET || srch || ambGuide == 1) && !theme_amoled() && !theme_frost(); Orbs *o = orbs_app(); /* etapa-114: AMOLED: no coloured glows */
   if (want && !ambIn) { ambIn = 1; if (ambA.v < 0.02f) orbs_place(o, srch, 4); } /* arriving: out of the middle, wide, to their corners */
   if (!want) ambIn = 0;
   tween_to(&ambA, want ? 1 : 0, want ? 0.45f : 0.42f, EASE_CSS_EASE); tween_tick(&ambA, DT);

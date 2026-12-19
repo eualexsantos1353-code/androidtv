@@ -16,7 +16,7 @@
 typedef struct { Item it; int tm, done; } AR;
 typedef struct { AR r[MAXA]; int n, wait; unsigned gen; double askedAt; ItemList ready; } ARow;
 static ARow R[ANIME_ROWS];
-static const char *TITLES[ANIME_ROWS] = { "Popular anime", "Airing this week", "New anime", "Best rated anime", "Anime films" };
+static const char *TITLES[ANIME_ROWS] = { "Popular anime", "New episodes this week", "New anime", "Best rated anime", "Anime films" };
 const char *anime_title(int row) { return row >= 0 && row < ANIME_ROWS ? TITLES[row] : ""; }
 int anime_wide(int row) { return row == 1; }
 extern void board_anime_ready(void);
@@ -30,7 +30,11 @@ static void assemble(int k) {
 static void on_ext(int st, const unsigned char *b, size_t len, void *ud) {
   (void)len; uintptr_t u = (uintptr_t)ud; int k = (int)(u & 7), i = (int)((u >> 3) & 0xff); unsigned g = (unsigned)(u >> 11); ARow *A = &R[k];
   if (g != (A->gen & 0xfffff) || i >= A->n) return;
-  cJSON *j = st == 200 ? net_json(b) : NULL; const char *im = js_str(j, "imdb_id", "");
+  cJSON *j = st == 200 ? net_json(b) : NULL; const char *im = js_str(j, "imdb_id", ""); if (!*im) im = js_str(js_obj(j, "external_ids"), "imdb_id", "");
+  if (k == 1) { const cJSON *ne = js_obj(j, "next_episode_to_air"); const char *ad = js_str(ne, "air_date", ""); int y, mo, d; /* etapa-125 (as Hiemal's schedule): the day and the episode coming */
+    if (sscanf(ad, "%d-%d-%d", &y, &mo, &d) == 3) { struct tm tm; memset(&tm, 0, sizeof tm); tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d; tm.tm_hour = 12; mktime(&tm);
+      static const char *wd[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "S\xc3\xa1""b" }; time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn);
+      int today = tm.tm_year == tn.tm_year && tm.tm_yday == tn.tm_yday; snprintf(A->r[i].it.tag, sizeof A->r[i].it.tag, "%s \xc2\xb7 Ep %d", today ? "Hoje" : wd[tm.tm_wday], (int)js_num(ne, "episode_number", 0)); } }
   if (im && !strncmp(im, "tt", 2)) { snprintf(A->r[i].it.id, sizeof A->r[i].it.id, "%s", im); A->r[i].done = 1; } else A->r[i].done = 2;
   net_json_free(j); if (--A->wait == 0) assemble(k);
 }
@@ -47,7 +51,7 @@ static void on_list(int st, const unsigned char *b, size_t len, void *ud) {
     A->n++; }
   net_json_free(j);
   A->wait = A->n; if (!A->n) return;
-  for (int i = 0; i < A->n; i++) { char p[64]; snprintf(p, sizeof p, "/%s/%d/external_ids", film ? "movie" : "tv", A->r[i].tm);
+  for (int i = 0; i < A->n; i++) { char p[96]; if (k == 1) snprintf(p, sizeof p, "/tv/%d?append_to_response=external_ids", A->r[i].tm); else snprintf(p, sizeof p, "/%s/%d/external_ids", film ? "movie" : "tv", A->r[i].tm);
     if (!tmdb_request(p, on_ext, (void *)(uintptr_t)(((A->gen & 0xfffff) << 11) | ((unsigned)i << 3) | (unsigned)k))) { A->r[i].done = 2; if (--A->wait == 0) assemble(k); } }
 }
 static void ask(int k) {

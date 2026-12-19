@@ -1,6 +1,21 @@
 {
- "version": "124",
+ "version": "125",
  "items": [
+  {
+   "icon": "lib_all",
+   "title": "Saindo esta semana",
+   "text": "Na aba Animes, os episódios da semana com o dia e o número do episódio."
+  },
+  {
+   "icon": "set_aud",
+   "title": "Áudio só em português e original",
+   "text": "A lista de áudio mostra só português e o idioma original (japonês nos animes). Para ver todas: Ajustes › Áudio › Todas as faixas de áudio."
+  },
+  {
+   "icon": "set_look",
+   "title": "Tema Gelo",
+   "text": "Monocromático: só as capas têm cor. Ajustes › Aparência › Tema."
+  },
   {
    "icon": "lib_prog",
    "title": "Estatísticas por ano",
@@ -15,16 +30,6 @@
    "icon": "star",
    "title": "Sugestão do dia",
    "text": "No Início, um destaque do Pra você que muda a cada dia."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Sagas com A seguir",
-   "text": "Nas coleções, o próximo filme que falta assistir aparece marcado."
-  },
-  {
-   "icon": "set_look",
-   "title": "Times do coração",
-   "text": "A lista de times agora tenta de novo sozinha e mostra o motivo quando não carrega."
   }
  ],
  "support": {

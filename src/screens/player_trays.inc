@@ -305,7 +305,12 @@ static void tray_data(void) {
     if (!P.isTrailer) aud_fx_chips();
   } else if (t.kind == 3) { snprintf(P.tray.title, 300, "%s", T("Audio")); VidTrack ts[16]; int n = aud_list(ts, 16); int sel = P.curAud >= 0 ? P.curAud : video_audio_current();
     /* the language is the name; the format (AC3 5.1, EAC3 Atmos...) the line under it */
-    for (int i = 0; i < n; i++) { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); const char *ln = lang_name(ts[i].lang);
+    /* etapa-125 (as BalooTV): only Portuguese and the original language (in anime, Japanese) listed, unless "all tracks" is set or neither is in the file */
+    int keep[16] = { 0 }, nk = 0; { const char *ol = tmdb_orig_lang(P.id); int all = !strcmp(store_get("audAllTracks", "false"), "true");
+      for (int i = 0; i < n; i++) { const char *l = ts[i].lang; int pt = !strncmp(l, "pt", 2) || !strncmp(l, "por", 3), orig = ol && *ol && (!strncmp(l, ol, 2) || (!strcmp(ol, "ja") && !strncmp(l, "jp", 2)) || (!strcmp(ol, "ja") && !strncmp(l, "jpn", 3)) || (!strcmp(ol, "en") && !strncmp(l, "eng", 3)));
+        keep[i] = all || pt || orig || ts[i].idx == sel || !l[0] || !strcmp(l, "und"); nk += keep[i]; }
+      if (nk <= (sel >= 0 ? 1 : 0) || nk == n) for (int i = 0; i < n; i++) keep[i] = 1; }
+    for (int i = 0; i < n; i++) { if (!keep[i]) continue; TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 4); const char *ln = lang_name(ts[i].lang);
       if (*ln) snprintf(x->lb, 200, "%s", ln); else if (ts[i].lang[0]) snprintf(x->lb, 200, "%s", ts[i].lang); else { char k[8]; snprintf(k, sizeof k, "%d", i + 1); snprintf(x->lb, 200, "%s %s", T("Audio"), k); }
       if (ts[i].name[0] && strcmp(ts[i].name, x->lb)) snprintf(x->sub, 120, "%s", ts[i].name); x->i = ts[i].idx; x->on = ts[i].idx == sel; }
     if (!n) { TItem *x = add_item(P.tray.row, &P.tray.n, MAXROW, 0); snprintf(x->lb, 200, "%s", T("None")); }
