@@ -465,6 +465,7 @@ static void draw(void) {
  rtl ? ALIGN_RIGHT : ALIGN_LEFT);
   /* the cards; the focused one last, over its neighbours as it grows */
   int fi = !topNav.active && !G.bioF && !G.bioOpen && !ptabF && G.idx < G.items.n ? G.idx : -1; float hp = app_hold_progress();
+  int nxSeen = 0, nxFirst = -1; if (G.coll) for (int i = 0; i < G.items.n; i++) { if (lib_item_watched(&G.items.items[i])) nxSeen++; else if (nxFirst < 0) nxFirst = i; } /* etapa-124: the saga's next one */
   for (int pass = 0; pass < 2; pass++) for (int i = 0; i < G.items.n; i++) { if ((i == fi) != pass) continue;
     int row = i / COLS; float y = 16 + row * ROWH; if (y + G.gridY.v > SB_H - top || y + CARD_H + G.gridY.v < 0) continue;
     float x = GX + (i % COLS) * (CARD_W + CARD_GAP); if (rtl) x = SB_W - x - CARD_W; unsigned long long lk = lift_key(&G, i);
@@ -478,6 +479,8 @@ static void draw(void) {
       const char *tf = T(strcmp(G.items.items[i].type, "series") ? "This film" : "This show"); float fs = 18, tw = text_width(tf, fs, 700, 0.2f), h = 34, w = 14 + 8 + 9 + tw + 14, px = rtl ? x + CARD_W - 12 - w : x + 12, py = y + 12;
       gfx_shadow(px, py + 4, w, h, h / 2, 14, BLACK_A(90)); gfx_rrect(px, py, w, h, h / 2, BLACK_A(165)); gfx_ring(px, py, w, h, h / 2, 1.2f, WHITE_A(44));
       gfx_circle(px + 14 + 4, py + h / 2, 4, ACC2 | 0xff000000u); text_draw(tf, px + 14 + 8 + 9, py + (h - text_line_height(fs)) / 2, fs, 700, WHITE_A(240), 0.2f, 0, ALIGN_LEFT); }
+    if (G.coll && i == nxFirst && nxSeen > 0) { const char *nx = T("Up next"); float fs = 20, tw = text_width(nx, fs, 800, 0.4f), h = 38, w = tw + 28, px = rtl ? x + 12 : x + CARD_W - 12 - w, py = y + CARD_H - 12 - h; /* etapa-124: as the phone's sagas: the next to watch */
+      gfx_shadow(px, py + 4, w, h, h / 2, 14, BLACK_A(90)); gfx_rrect(px, py, w, h, h / 2, acc_a(1)); text_draw(nx, px + 14, py + (h - text_line_height(fs)) / 2, fs, 800, WHITE_A(255), 0.4f, 0, ALIGN_LEFT); }
     if (pass && hp > 0) hold_trace_draw(x, y, CARD_W, CARD_H, CARD_R, ease_apply(EASE_IN_OUT, hp));
     lift_end(lk, x, y, CARD_W, CARD_H, CARD_R); hit_add(x, y, CARD_W, CARD_H, sim_focus, NULL, i, 0); }
   gfx_offset_pop(); gfx_opacity_pop(); gfx_clip_pop();

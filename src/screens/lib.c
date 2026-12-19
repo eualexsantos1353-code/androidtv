@@ -46,7 +46,7 @@
 #define ROW0_Y (GRID_TOP + 36)
 #define RAIL_X 48.0f
 static int g_rowsOn; /* etapa-84: the Library in rows: the filters up top, the banner, the rows */
-static int g_seeAll, g_seeF, g_stats; static void stats_refresh(void);
+static int g_seeAll, g_seeF, g_stats, g_yr; static void stats_refresh(void);
 static int g_type, g_hi; /* etapa-122: the header's tabs (0 All, 1 Movies, 2 Series, 3 Anime; g_hi 4 the order) */
 static const char *TY_LB[4] = { "All", "Movies", "Series", "Anime" };
 #define HDR_Y 112.0f /* etapa-121: a shelf's "See all": its filter as a grid, under its name (no banner, no filters) */
@@ -355,7 +355,8 @@ static void lib_open(const Item *it);
 static void see_all(int f) { g_seeAll = 1; g_seeF = f; L.tab = f; L.idx = 0; L.zone = 1; tween_set(&L.gridY, 0); render(); paint(); sound_play(SND_FILTER); }
 static void see_back(void) { int f = g_seeF; g_seeAll = 0; L.tab = 0; L.zone = 1; render(); for (int r = 0; r < RW.nr; r++) if (RW.filt[r] == f) { RW.cur = r; break; } if (rows_mode()) L.idx = RW.start[RW.cur] + (RW.col[RW.cur] < RW.len[RW.cur] ? RW.col[RW.cur] : RW.len[RW.cur] - 1); paint(); }
 static int key(int k) {
-  if (g_stats) { if (k == K_BACK || k == K_OK || k == K_UP) { g_stats = 0; L.zone = 3; sound_play(SND_FOCUS); paint(); } return 1; } /* etapa-123 */
+  if (g_stats) { if (k == K_LEFT || k == K_RIGHT) { int y = g_yr + (k == K_RIGHT ? 1 : -1); if (y >= 0 && y < 3) { g_yr = y; sound_play(SND_FILTER); stats_refresh(); } else nudge_start(&L.nudge, k); return 1; } /* etapa-124 */
+    if (k == K_BACK || k == K_OK || k == K_UP) { g_stats = 0; L.zone = 3; sound_play(SND_FOCUS); paint(); } return 1; } /* etapa-123 */
   if (L.zone == 3) { /* etapa-123: the year's strip */
     if (k == K_OK) { g_stats = 1; sound_play(SND_FILTER); stats_refresh(); return 1; }
     if (k == K_UP) { L.zone = 0; g_hi = g_type; sound_play(SND_FOCUS); paint(); return 1; }
@@ -480,31 +481,46 @@ static void rcard(const LibIt *o, float x, float y, int load, int foc, float k) 
 /* ---- etapa-117: "Your year" at the top of the rows, in place of the big banner: films, titles and hours this year
    and the last 52 weeks, from Trakt's history when this TV is connected (else from the Library and the time watched) ---- */
 static struct { int films, titles, hours, wk[52], wmax; } YS;
-static struct { int on, pend, page, films, mins, wk[52], wmax, nseen, titles; double askedAt; char seen[300][16];
-  int eps, mon[12], wd[7], hr[24], tmin[300], ngn, gn[24], binge, run; char tname[300][64], gname[24][32], runShow[16]; int runDay; } TH; /* etapa-123: the statistics' parts */
+typedef struct { int on, pend, page, films, mins, wk[52], wmax, nseen, titles; double askedAt; char seen[300][16];
+  int eps, mon[12], wd[7], hr[24], tmin[300], ngn, gn[24], binge, run, bulk; char tname[300][64], gname[24][32], runShow[16]; int runDay; } Hist; /* etapa-123: the statistics' parts */
+/* etapa-124: [0] this year (also the strip and the 52 weeks), [1] last year, [2] all of it: the statistics' tabs */
+static Hist HS[3];
+#define TH HS[0]
+#define SH HS[g_yr]
 static double th_time(const char *iso) { struct tm tm; memset(&tm, 0, sizeof tm); if (sscanf(iso, "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) < 6) return 0; tm.tm_year -= 1900; tm.tm_mon -= 1; return (double)timegm(&tm) * 1000; }
-static void th_ask(void);
+static void th_ask_i(int hi);
+static void th_ask(void) { th_ask_i(0); }
 static void ys_calc(void);
-static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void)len; (void)ud; TH.pend = 0; cJSON *j = st == 200 ? cJSON_Parse((const char *)b) : NULL; if (!cJSON_IsArray(j)) { cJSON_Delete(j); return; }
-  time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = tn.tm_year; double nowMs = (double)now * 1000; int n = 0; const cJSON *e;
-  cJSON_ArrayForEach(e, j) { n++; double at = th_time(js_str(e, "watched_at", "")); if (at <= 0) continue; int mv = !strcmp(js_str(e, "type", ""), "movie");
+static const char *ent_show(const cJSON *e) { int mv = !strcmp(js_str(e, "type", ""), "movie"); return js_str(js_obj(js_obj(e, mv ? "movie" : "show"), "ids"), "imdb", ""); }
+static void th_got(int st, const unsigned char *b, size_t len, void *ud) { (void)len; int hi = (int)(uintptr_t)ud; Hist *H = &HS[hi]; H->pend = 0;
+  cJSON *j = st == 200 ? cJSON_Parse((const char *)b) : NULL; if (!cJSON_IsArray(j)) { cJSON_Delete(j); return; }
+  time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); int yr = hi == 0 ? tn.tm_year : hi == 1 ? tn.tm_year - 1 : -1; double nowMs = (double)now * 1000;
+  int n = cJSON_GetArraySize(j); double *ats = calloc((size_t)(n ? n : 1), sizeof *ats); char *bulk = calloc((size_t)(n ? n : 1), 1);
+  /* etapa-124: real hours only: what was marked all at once (the same title within a minute, or anything in the same second) counts for nothing */
+  for (int k = 0; k < n && ats; k++) ats[k] = th_time(js_str(cJSON_GetArrayItem(j, k), "watched_at", ""));
+  for (int k = 0; k < n && ats && bulk; k++) for (int d = -1; d <= 1; d += 2) { int q = k + d; if (q < 0 || q >= n) continue; double dt = ats[k] - ats[q]; if (dt < 0) dt = -dt;
+      if (dt < 2000 || (dt < 60000 && !strcmp(ent_show(cJSON_GetArrayItem(j, k)), ent_show(cJSON_GetArrayItem(j, q))))) bulk[k] = 1; }
+  for (int k = 0; k < n; k++) { const cJSON *e = cJSON_GetArrayItem(j, k); double at = ats ? ats[k] : 0; if (at <= 0) continue; if (bulk && bulk[k]) { H->bulk++; continue; }
+    int mv = !strcmp(js_str(e, "type", ""), "movie");
     const cJSON *m = js_obj(e, mv ? "movie" : "episode"), *sh = js_obj(e, "show"); const char *imdb = js_str(js_obj(mv ? m : sh, "ids"), "imdb", "");
-    int w = (int)((nowMs - at) / (7 * 86400000.0)); if (w >= 0 && w < 52) { TH.wk[51 - w]++; if (TH.wk[51 - w] > TH.wmax) TH.wmax = TH.wk[51 - w]; }
-    time_t s = (time_t)(at / 1000); struct tm ts; localtime_r(&s, &ts); if (ts.tm_year != yr) continue;
-    int mn = (int)js_num(m, "runtime", mv ? 110 : 40); if (mv) TH.films++; else TH.eps++; TH.mins += mn;
-    TH.mon[ts.tm_mon] += mn; TH.wd[ts.tm_wday] += mn; TH.hr[ts.tm_hour] += mn; /* etapa-123 */
-    { const cJSON *g; cJSON_ArrayForEach(g, js_arr(mv ? m : sh, "genres")) if (cJSON_IsString(g)) { int k = 0; for (; k < TH.ngn; k++) if (!strcmp(TH.gname[k], g->valuestring)) break; if (k == TH.ngn && TH.ngn < 24) snprintf(TH.gname[TH.ngn++], 32, "%s", g->valuestring); if (k < TH.ngn) TH.gn[k] += mn; } }
-    if (!mv && *imdb) { int dy = ts.tm_yday; if (TH.runDay == dy && !strcmp(TH.runShow, imdb)) TH.run++; else { TH.run = 1; TH.runDay = dy; snprintf(TH.runShow, sizeof TH.runShow, "%s", imdb); } if (TH.run > TH.binge) TH.binge = TH.run; }
-    if (*imdb) { int had = -1; for (int i = 0; i < TH.nseen && had < 0; i++) if (!strcmp(TH.seen[i], imdb)) had = i;
-      if (had < 0) { TH.titles++; if (TH.nseen < 300) { had = TH.nseen; snprintf(TH.seen[TH.nseen++], 16, "%s", imdb); snprintf(TH.tname[had], 64, "%s", js_str(mv ? m : sh, "title", "")); TH.tmin[had] = 0; } }
-      if (had >= 0) TH.tmin[had] += mn; } }
-  cJSON_Delete(j);
-  if (n >= 500 && TH.page < 6) { TH.page++; th_ask(); return; }
-  TH.on = 1; ys_calc(); }
-static void th_ask(void) { char p[200], a[32]; time_t t = time(NULL) - 364 * 86400; struct tm tm; gmtime_r(&t, &tm); strftime(a, sizeof a, "%Y-%m-%dT00:00:00.000Z", &tm);
-  if (TH.page <= 1) { int g = TH.on; memset(&TH, 0, sizeof TH); TH.on = g; TH.page = 1; }
-  snprintf(p, sizeof p, "/sync/history?start_at=%s&extended=full&limit=500&page=%d", a, TH.page); TH.pend = scrobble_get(p, th_got, NULL) ? 1 : 0; TH.askedAt = app_now(); }
-static void stats_refresh(void) { if (scrobble_state() == TRAKT_LINKED && !TH.pend && (!TH.askedAt || app_now() - TH.askedAt > 1800)) th_ask(); }
+    int w = (int)((nowMs - at) / (7 * 86400000.0)); if (w >= 0 && w < 52) { H->wk[51 - w]++; if (H->wk[51 - w] > H->wmax) H->wmax = H->wk[51 - w]; }
+    time_t s = (time_t)(at / 1000); struct tm ts; localtime_r(&s, &ts); if (yr >= 0 && ts.tm_year != yr) continue;
+    int mn = (int)js_num(m, "runtime", mv ? 110 : 40); if (mv) H->films++; else H->eps++; H->mins += mn;
+    H->mon[ts.tm_mon] += mn; H->wd[ts.tm_wday] += mn; H->hr[ts.tm_hour] += mn;
+    { const cJSON *g; cJSON_ArrayForEach(g, js_arr(mv ? m : sh, "genres")) if (cJSON_IsString(g)) { int q = 0; for (; q < H->ngn; q++) if (!strcmp(H->gname[q], g->valuestring)) break; if (q == H->ngn && H->ngn < 24) snprintf(H->gname[H->ngn++], 32, "%s", g->valuestring); if (q < H->ngn) H->gn[q] += mn; } }
+    if (!mv && *imdb) { int dy = ts.tm_yday + ts.tm_year * 400; if (H->runDay == dy && !strcmp(H->runShow, imdb)) H->run++; else { H->run = 1; H->runDay = dy; snprintf(H->runShow, sizeof H->runShow, "%s", imdb); } if (H->run > H->binge) H->binge = H->run; }
+    if (*imdb) { int had = -1; for (int i2 = 0; i2 < H->nseen && had < 0; i2++) if (!strcmp(H->seen[i2], imdb)) had = i2;
+      if (had < 0) { H->titles++; if (H->nseen < 300) { had = H->nseen; snprintf(H->seen[H->nseen++], 16, "%s", imdb); snprintf(H->tname[had], 64, "%s", js_str(mv ? m : sh, "title", "")); H->tmin[had] = 0; } }
+      if (had >= 0) H->tmin[had] += mn; } }
+  free(ats); free(bulk); cJSON_Delete(j);
+  if (n >= 500 && H->page < (hi == 2 ? 20 : 8)) { H->page++; th_ask_i(hi); return; }
+  H->on = 1; if (hi == 0) ys_calc(); }
+static void th_ask_i(int hi) { Hist *H = &HS[hi]; char p[240], a[48] = "", z[48] = ""; time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn);
+  if (hi == 0) { time_t t = now - 364 * 86400; struct tm tm; gmtime_r(&t, &tm); strftime(a, sizeof a, "&start_at=%Y-%m-%dT00:00:00.000Z", &tm); } /* (a year back: the 52 weeks) */
+  else if (hi == 1) { snprintf(a, sizeof a, "&start_at=%d-01-01T00:00:00.000Z", tn.tm_year + 1899); snprintf(z, sizeof z, "&end_at=%d-12-31T23:59:59.000Z", tn.tm_year + 1899); }
+  if (H->page <= 1) { int g = H->on; memset(H, 0, sizeof *H); H->on = g; H->page = 1; }
+  snprintf(p, sizeof p, "/sync/history?extended=full&limit=500&page=%d%s%s", H->page, a, z); H->pend = scrobble_get(p, th_got, (void *)(uintptr_t)hi) ? 1 : 0; H->askedAt = app_now(); }
+static void stats_refresh(void) { if (scrobble_state() == TRAKT_LINKED && !SH.pend && (!SH.askedAt || app_now() - SH.askedAt > 1800)) th_ask_i(g_yr); }
 static void ys_calc(void) {
   memset(&YS, 0, sizeof YS);
   if (TH.on) { YS.films = TH.films; YS.titles = TH.titles; YS.hours = (TH.mins + 30) / 60; memcpy(YS.wk, TH.wk, sizeof YS.wk); YS.wmax = TH.wmax; return; }
@@ -525,38 +541,42 @@ static const char *GEN_PT(const char *g) { static const char *k[][2] = { { "dram
 static void st_card(float x, float y, float w, float h) { gfx_rrect(x, y, w, h, 30, WHITE_A(14)); gfx_ring(x, y, w, h, 30, 1.5f, WHITE_A(24)); }
 static void stats_draw(void) {
   gfx_rect(0, 0, SB_W, SB_H, col_alpha(PAGE, 1)); time_t now = time(NULL); struct tm tn; localtime_r(&now, &tn); char t[96];
-  gfx_rrect(62, HDR_Y + 10, 8, 58, 4, acc_a(1)); snprintf(t, sizeof t, "%s %d", T("Your year in numbers"), tn.tm_year + 1900); text_draw(t, 88, HDR_Y, 54, 800, WHITE_A(255), -1, 0, ALIGN_LEFT);
-  text_draw(TH.on ? "Do seu hist\xc3\xb3rico do Trakt" : "Conecte o Trakt (Ajustes) para ver tudo; por enquanto, da sua Biblioteca", 92, HDR_Y + 72, 24, 500, WHITE_A(150), 0, 0, ALIGN_LEFT);
+  gfx_rrect(62, HDR_Y + 10, 8, 58, 4, acc_a(1)); if (g_yr == 2) snprintf(t, sizeof t, "Tudo o que voc\xc3\xaa assistiu"); else snprintf(t, sizeof t, "%s %d", T("Your year in numbers"), tn.tm_year + 1900 - g_yr); text_draw(t, 88, HDR_Y, 54, 800, WHITE_A(255), -1, 0, ALIGN_LEFT);
+  { char sub2[160]; if (SH.pend) snprintf(sub2, sizeof sub2, "Buscando no Trakt\xe2\x80\xa6"); else if (SH.on) snprintf(sub2, sizeof sub2, SH.bulk ? "Do seu hist\xc3\xb3rico do Trakt \xc2\xb7 %d marcados de uma vez ficaram de fora" : "Do seu hist\xc3\xb3rico do Trakt", SH.bulk); else snprintf(sub2, sizeof sub2, "Conecte o Trakt (Ajustes) para ver tudo; por enquanto, da sua Biblioteca");
+    text_draw(sub2, 92, HDR_Y + 72, 24, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); }
+  { const char *yl[3] = { NULL, NULL, "Tudo" }; char y0[8], y1[8]; snprintf(y0, sizeof y0, "%d", tn.tm_year + 1900); snprintf(y1, sizeof y1, "%d", tn.tm_year + 1899); yl[0] = y0; yl[1] = y1; /* etapa-124: the years, Left / Right */
+    float w3[3], tot = 0; for (int q = 0; q < 3; q++) { w3[q] = text_width(yl[q], 26, 600, 0) + 60; tot += w3[q]; } float gx = SB_W - 48 - tot - 12, gy = HDR_Y + 8; gfx_rrect(gx, gy, tot + 12, 72, 36, WHITE_A(16));
+    float x = gx + 6; for (int q = 0; q < 3; q++) { int sel = q == g_yr; if (sel) gfx_rrect(x, gy + 6, w3[q], 60, 30, acc_a(1)); text_draw(yl[q], x + w3[q] / 2, gy + 19, 26, sel ? 700 : 500, WHITE_A(sel ? 255 : 190), 0, 0, ALIGN_CENTER); x += w3[q]; } }
   const char *ic[4] = { "lib_movie", "lib_series", "lib_prog", "lib_all" }, *lb[4] = { "filmes", "epis\xc3\xb3""dios", "assistidas", "t\xc3\xadtulos" }; char v[4][16];
-  snprintf(v[0], 16, "%d", YS.films); snprintf(v[1], 16, "%d", TH.eps); snprintf(v[2], 16, "%dh", YS.hours); snprintf(v[3], 16, "%d", YS.titles);
+  if (SH.on) { snprintf(v[0], 16, "%d", SH.films); snprintf(v[1], 16, "%d", SH.eps); snprintf(v[2], 16, "%dh", (SH.mins + 30) / 60); snprintf(v[3], 16, "%d", SH.titles); } else if (g_yr == 0) { snprintf(v[0], 16, "%d", YS.films); snprintf(v[1], 16, "\xe2\x80\x94"); snprintf(v[2], 16, "%dh", YS.hours); snprintf(v[3], 16, "%d", YS.titles); } else for (int q = 0; q < 4; q++) snprintf(v[q], 16, "\xe2\x80\xa6");
   for (int i = 0; i < 4; i++) { float x = 48 + i * 462, y = 240; st_card(x, y, 438, 150); icon_draw(ic[i], x + 32, y + 51, 48, acc_a(1)); text_draw(v[i], x + 102, y + 28, 52, 800, WHITE_A(255), -1, 0, ALIGN_LEFT); text_draw(lb[i], x + 102, y + 92, 24, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); }
   /* hours by month */
   st_card(48, 420, 900, 320); text_draw("Horas por m\xc3\xaas", 80, 448, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT);
-  { int mx = 1; for (int i = 0; i < 12; i++) if (TH.mon[i] > mx) mx = TH.mon[i]; const char *ml = "JFMAMJJASOND";
-    for (int i = 0; i < 12; i++) { float bx = 98 + i * 69.5f, h = TH.mon[i] ? 8 + 150.0f * TH.mon[i] / mx : 6; char c[2] = { ml[i], 0 }; gfx_rrect(bx, 690 - h, 34, h, 10, TH.mon[i] ? acc_a(1) : WHITE_A(34));
-      if (TH.mon[i]) { char hh[16]; snprintf(hh, sizeof hh, "%dh", (TH.mon[i] + 30) / 60); text_draw(hh, bx + 17, 690 - h - 30, 18, 600, WHITE_A(180), 0, 0, ALIGN_CENTER); } text_draw(c, bx + 17, 704, 20, 500, WHITE_A(150), 0, 0, ALIGN_CENTER); } }
+  { int mx = 1; for (int i = 0; i < 12; i++) if (SH.mon[i] > mx) mx = SH.mon[i]; const char *ml = "JFMAMJJASOND";
+    for (int i = 0; i < 12; i++) { float bx = 98 + i * 69.5f, h = SH.mon[i] ? 8 + 150.0f * SH.mon[i] / mx : 6; char c[2] = { ml[i], 0 }; gfx_rrect(bx, 690 - h, 34, h, 10, SH.mon[i] ? acc_a(1) : WHITE_A(34));
+      if (SH.mon[i]) { char hh[16]; snprintf(hh, sizeof hh, "%dh", (SH.mon[i] + 30) / 60); text_draw(hh, bx + 17, 690 - h - 30, 18, 600, WHITE_A(180), 0, 0, ALIGN_CENTER); } text_draw(c, bx + 17, 704, 20, 500, WHITE_A(150), 0, 0, ALIGN_CENTER); } }
   /* genres */
   st_card(972, 420, 900, 320); text_draw("Seus g\xc3\xaaneros", 1004, 448, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT);
-  { int tot = 0; for (int k = 0; k < TH.ngn; k++) tot += TH.gn[k]; int used[24] = { 0 };
-    for (int r = 0; r < 5 && tot > 0; r++) { int b = -1; for (int k = 0; k < TH.ngn; k++) if (!used[k] && (b < 0 || TH.gn[k] > TH.gn[b])) b = k; if (b < 0) break; used[b] = 1;
-      float y = 510 + r * 47, pct = (float)TH.gn[b] / tot; char pc[16]; snprintf(pc, sizeof pc, "%d%%", (int)(pct * 100 + 0.5f));
-      text_draw(GEN_PT(TH.gname[b]), 1004, y, 24, 500, WHITE_A(235), 0, 0, ALIGN_LEFT); gfx_rrect(1172, y + 6, 588, 22, 11, WHITE_A(20)); gfx_rrect(1172, y + 6, fmaxf(22, 588 * fminf(1, pct * 2.4f)), 22, 11, acc_a(1)); text_draw(pc, 1838, y, 22, 600, WHITE_A(180), 0, 0, ALIGN_RIGHT); }
+  { int tot = 0; for (int k = 0; k < SH.ngn; k++) tot += SH.gn[k]; int used[24] = { 0 };
+    for (int r = 0; r < 5 && tot > 0; r++) { int b = -1; for (int k = 0; k < SH.ngn; k++) if (!used[k] && (b < 0 || SH.gn[k] > SH.gn[b])) b = k; if (b < 0) break; used[b] = 1;
+      float y = 510 + r * 47, pct = (float)SH.gn[b] / tot; char pc[16]; snprintf(pc, sizeof pc, "%d%%", (int)(pct * 100 + 0.5f));
+      text_draw(GEN_PT(SH.gname[b]), 1004, y, 24, 500, WHITE_A(235), 0, 0, ALIGN_LEFT); gfx_rrect(1172, y + 6, 588, 22, 11, WHITE_A(20)); gfx_rrect(1172, y + 6, fmaxf(22, 588 * fminf(1, pct * 2.4f)), 22, 11, acc_a(1)); text_draw(pc, 1838, y, 22, 600, WHITE_A(180), 0, 0, ALIGN_RIGHT); }
     if (tot <= 0) text_draw("Sem dados ainda", 1004, 520, 24, 500, WHITE_A(140), 0, 0, ALIGN_LEFT); }
   /* favourite day */
-  { static const char *dn[7] = { "domingo", "segunda", "ter\xc3\xa7""a", "quarta", "quinta", "sexta", "s\xc3\xa1""bado" }, *dl = "DSTQQSS"; int b = 0, mx = 1; for (int i = 0; i < 7; i++) { if (TH.wd[i] > TH.wd[b]) b = i; if (TH.wd[i] > mx) mx = TH.wd[i]; }
-    st_card(48, 764, 560, 290); float tw = text_draw("Dia favorito: ", 80, 792, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT); text_draw(TH.wd[b] ? dn[b] : "\xe2\x80\x94", 80 + tw, 792, 30, 800, acc_a(1), 0, 0, ALIGN_LEFT);
-    for (int k = 0; k < 7; k++) { int i = (k + 1) % 7; float bx = 94 + k * 71, h = 10 + 110.0f * TH.wd[i] / mx; char c[2] = { dl[i], 0 }; gfx_rrect(bx, 970 - h, 44, h, 10, i == b && TH.wd[b] ? acc_a(1) : acc_a(0.4f)); text_draw(c, bx + 22, 984, 20, 500, WHITE_A(150), 0, 0, ALIGN_CENTER); } }
+  { static const char *dn[7] = { "domingo", "segunda", "ter\xc3\xa7""a", "quarta", "quinta", "sexta", "s\xc3\xa1""bado" }, *dl = "DSTQQSS"; int b = 0, mx = 1; for (int i = 0; i < 7; i++) { if (SH.wd[i] > SH.wd[b]) b = i; if (SH.wd[i] > mx) mx = SH.wd[i]; }
+    st_card(48, 764, 560, 290); float tw = text_draw("Dia favorito: ", 80, 792, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT); text_draw(SH.wd[b] ? dn[b] : "\xe2\x80\x94", 80 + tw, 792, 30, 800, acc_a(1), 0, 0, ALIGN_LEFT);
+    for (int k = 0; k < 7; k++) { int i = (k + 1) % 7; float bx = 94 + k * 71, h = 10 + 110.0f * SH.wd[i] / mx; char c[2] = { dl[i], 0 }; gfx_rrect(bx, 970 - h, 44, h, 10, i == b && SH.wd[b] ? acc_a(1) : acc_a(0.4f)); text_draw(c, bx + 22, 984, 20, 500, WHITE_A(150), 0, 0, ALIGN_CENTER); } }
   /* watched longest, the longest run, the favourite hour */
   st_card(632, 764, 1240, 290); text_draw("Mais assistidos", 664, 792, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT);
-  { int used[300] = { 0 }; for (int r = 0; r < 5; r++) { int b = -1; for (int i = 0; i < TH.nseen; i++) if (!used[i] && TH.tmin[i] > 0 && (b < 0 || TH.tmin[i] > TH.tmin[b])) b = i; if (b < 0) break; used[b] = 1;
-      float x = 664 + r * 172, y = 846; char url[200] = ""; for (int j = 0; j < L.nreal && !url[0]; j++) if (!strcmp(L.all[j].it.id, TH.seen[b]) && L.all[j].poster[0]) snprintf(url, sizeof url, "%s", L.all[j].poster);
-      if (!url[0]) snprintf(url, sizeof url, "https://images.metahub.space/poster/small/%s/img", TH.seen[b]);
+  { int used[300] = { 0 }; for (int r = 0; r < 5; r++) { int b = -1; for (int i = 0; i < SH.nseen; i++) if (!used[i] && SH.tmin[i] > 0 && (b < 0 || SH.tmin[i] > SH.tmin[b])) b = i; if (b < 0) break; used[b] = 1;
+      float x = 664 + r * 172, y = 846; char url[200] = ""; for (int j = 0; j < L.nreal && !url[0]; j++) if (!strcmp(L.all[j].it.id, SH.seen[b]) && L.all[j].poster[0]) snprintf(url, sizeof url, "%s", L.all[j].poster);
+      if (!url[0]) snprintf(url, sizeof url, "https://images.metahub.space/poster/small/%s/img", SH.seen[b]);
       GLuint tx = img_get_shaped(url, 150, 176, 18, 0); if (tx) ph_picture(tx, x, y, 150, 176, 18, WHITE_A(255)); else gfx_rrect(x, y, 150, 176, 18, WHITE_A(20));
       gfx_circle(x + 26, y + 26, 18, acc_a(1)); char n[4]; snprintf(n, sizeof n, "%d", r + 1); text_draw(n, x + 26, y + 14, 20, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
-      char hh[16]; snprintf(hh, sizeof hh, "%dh", (TH.tmin[b] + 30) / 60); text_draw(hh, x, y + 184, 20, 600, WHITE_A(190), 0, 0, ALIGN_LEFT); } }
-  { int bh = 0; for (int i = 0; i < 24; i++) if (TH.hr[i] > TH.hr[bh]) bh = i; char a[32], b2[32]; snprintf(a, sizeof a, "%d epis\xc3\xb3""dios", TH.binge); snprintf(b2, sizeof b2, "%dh \xe2\x80\x93 %dh", bh, (bh + 2) % 24);
-    gfx_rect(1530, 830, 2, 200, WHITE_A(24)); text_draw("Maior maratona", 1556, 844, 22, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); text_draw(TH.binge ? a : "\xe2\x80\x94", 1556, 876, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT);
-    text_draw("Hor\xc3\xa1rio favorito", 1556, 940, 22, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); text_draw(TH.hr[bh] ? b2 : "\xe2\x80\x94", 1556, 972, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT); }
+      char hh[16]; snprintf(hh, sizeof hh, "%dh", (SH.tmin[b] + 30) / 60); text_draw(hh, x, y + 184, 20, 600, WHITE_A(190), 0, 0, ALIGN_LEFT); } }
+  { int bh = 0; for (int i = 0; i < 24; i++) if (SH.hr[i] > SH.hr[bh]) bh = i; char a[32], b2[32]; snprintf(a, sizeof a, "%d epis\xc3\xb3""dios", SH.binge); snprintf(b2, sizeof b2, "%dh \xe2\x80\x93 %dh", bh, (bh + 2) % 24);
+    gfx_rect(1530, 830, 2, 200, WHITE_A(24)); text_draw("Maior maratona", 1556, 844, 22, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); text_draw(SH.binge ? a : "\xe2\x80\x94", 1556, 876, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT);
+    text_draw("Hor\xc3\xa1rio favorito", 1556, 940, 22, 500, WHITE_A(150), 0, 0, ALIGN_LEFT); text_draw(SH.hr[bh] ? b2 : "\xe2\x80\x94", 1556, 972, 30, 800, WHITE_A(255), 0, 0, ALIGN_LEFT); }
 }
 static void hdr_draw(void) { /* etapa-122: the page's header: its name, the tabs, the order */
   int z0 = L.zone == 0 && !topNav.active;

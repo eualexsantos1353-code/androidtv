@@ -1,30 +1,30 @@
 {
- "version": "123",
+ "version": "124",
  "items": [
   {
    "icon": "lib_prog",
-   "title": "Suas estatísticas",
-   "text": "Na Biblioteca, desça até a faixa Seu ano e aperte OK: horas por mês, gêneros, dia favorito, mais assistidos, maior maratona e horário favorito."
+   "title": "Estatísticas por ano",
+   "text": "Na tela de estatísticas, esquerda e direita trocam entre este ano, o ano passado e tudo."
+  },
+  {
+   "icon": "lib_prog",
+   "title": "Só horas reais",
+   "text": "Episódios e filmes marcados de uma vez no Trakt não contam mais nas horas nem nos números."
+  },
+  {
+   "icon": "star",
+   "title": "Sugestão do dia",
+   "text": "No Início, um destaque do Pra você que muda a cada dia."
   },
   {
    "icon": "lib_all",
-   "title": "Cores de cada título",
-   "text": "A Biblioteca muda de cor conforme o filme ou série em foco, como o resto do Lumen."
+   "title": "Sagas com A seguir",
+   "text": "Nas coleções, o próximo filme que falta assistir aparece marcado."
   },
   {
-   "icon": "lib_all",
-   "title": "Minha coleção",
-   "text": "Uma prateleira com tudo da sua lista, na ordem escolhida, com Ver todos."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Biblioteca nova",
-   "text": "Título Biblioteca com abas Tudo, Filmes, Séries e Animes, a faixa Seu ano com ícones e as prateleiras com Ver todos."
-  },
-  {
-   "icon": "lib_sort",
-   "title": "Ordem no topo",
-   "text": "Suba até as abas e vá até o botão da direita para trocar a ordem."
+   "icon": "set_look",
+   "title": "Times do coração",
+   "text": "A lista de times agora tenta de novo sozinha e mostra o motivo quando não carrega."
   }
  ],
  "support": {

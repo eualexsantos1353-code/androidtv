@@ -175,6 +175,11 @@ static void board_cw_row(Board *b, const KeptRow *kp, int nk) {
   ItemList up; if (notify_upcoming(&up) > 0) { Row *r = row_add(b, "Upcoming episodes", 1, 0); if (r) { r->items = up; r->hidden = 0; } else itemlist_clear(&up); } else closing_row(b, kp, nk, "Upcoming episodes", 1, 0); /* the library's series airing in the next two weeks */
   if (b->kind == 0) { ItemList wl; if (later_items(&wl) > 0) { Row *r = row_add(b, "Watch later", 0, 0); if (r) { r->items = wl; r->hidden = 0; } else itemlist_clear(&wl); } else closing_row(b, kp, nk, "Watch later", 0, 0); } /* etapa-72 */
   if (b->kind == 0) board_roleta_row(b);
+  if (b->kind == 0) { ItemList fy; char ft[64]; if (foryou_items(&fy, ft, sizeof ft) > 0) { /* etapa-124: the pick of the day (as the phone's): one of For you, the same all day, a wide card of its own */
+      time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); int lim = fy.n < 12 ? fy.n : 12, k = (tm.tm_yday * 7 + tm.tm_year) % lim;
+      ItemList one; memset(&one, 0, sizeof one); one.items = calloc(1, sizeof(Item)); if (one.items) { one.items[0] = fy.items[k]; snprintf(one.items[0].tag, sizeof one.items[0].tag, "%s", T("Pick of the day")); one.n = one.total = 1;
+        Row *r = row_add(b, "Pick of the day", 1, 0); if (r) { r->items = one; r->hidden = 0; } else itemlist_clear(&one); } }
+    itemlist_clear(&fy); }
   if (b->kind == 0) { ItemList tl; if (top10_items(&tl) > 0) { Row *r = row_add(b, "Top 10 today", 1, 0); if (r) { r->items = tl; r->hidden = 0; } else itemlist_clear(&tl); } } /* etapa-111 */
   if (b->kind == 0) { ItemList fy; char ft[64]; if (foryou_items(&fy, ft, sizeof ft) > 0) { Row *r = row_add(b, "For you", 0, 0); if (r) { r->items = fy; r->hidden = 0; } else itemlist_clear(&fy); }
     ItemList gm; if (foryou_gems(&gm) > 0) { Row *r = row_add(b, "Hidden gems for you", 0, 0); if (r) { r->items = gm; r->hidden = 0; } else itemlist_clear(&gm); }

@@ -22,14 +22,17 @@ static struct { double nextAsk, teamsAt; int pending; unsigned gen; char team[16
 static int pt(void) { return !strncmp(i18n_lang(), "pt", 2); }
 static const char *team_sel(void) { return store_get("myTeam", ""); }
 /* ---- the teams to choose from ---- */
-static void on_teams(int st, const unsigned char *b, size_t len, void *ud) { (void)len; int lg = (int)(uintptr_t)ud;
-  if (st != 200 && lg == 0) { Z.teamsAt = app_now() + 120; fprintf(stderr, "[scores] teams: HTTP %d, again in 2 min\n", st); return; } /* etapa-115: no answer at start (network not up yet): again soon, not in a week */
+static char teamsWhy[64]; static int teamsTries;
+const char *scores_team_status(void) { return teamsWhy; } /* etapa-124: why the list is empty, shown in its place */
+static void on_teams(int st, const unsigned char *b, size_t len, void *ud) { int lg = (int)(uintptr_t)ud;
+  fprintf(stderr, "[scores] teams %s: HTTP %d, %zu bytes\n", lg ? "bra.2" : "bra.1", st, len);
+  if (st != 200 && lg == 0) { teamsTries++; Z.teamsAt = app_now() + (teamsTries < 5 ? 60 : 600); snprintf(teamsWhy, sizeof teamsWhy, st ? "ESPN respondeu %d; tentando de novo" : "Sem resposta da ESPN; tentando de novo", st); return; } /* etapa-124: every failure tried again soon (it waited a week) */
   cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *sp = cJSON_GetArrayItem(js_arr(j, "sports"), 0), *le = cJSON_GetArrayItem(js_arr(sp, "leagues"), 0), *t;
   cJSON *all = store_node("espnTeams") && lg ? cJSON_Duplicate(store_node("espnTeams"), 1) : cJSON_CreateArray();
   cJSON_ArrayForEach(t, js_arr(le, "teams")) { const cJSON *tm = js_obj(t, "team"); const char *id = js_str(tm, "id", ""); if (!*id || cJSON_GetArraySize(all) >= 40) continue;
     int dup = 0; const cJSON *x; cJSON_ArrayForEach(x, all) if (!strcmp(js_str(x, "id", ""), id)) dup = 1; if (dup) continue;
     cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", id); cJSON_AddStringToObject(o, "name", js_str(tm, "shortDisplayName", js_str(tm, "displayName", id))); cJSON_AddItemToArray(all, o); }
-  net_json_free(j); if (cJSON_GetArraySize(all)) store_set_node("espnTeams", all); else cJSON_Delete(all);
+  net_json_free(j); if (cJSON_GetArraySize(all)) { store_set_node("espnTeams", all); teamsWhy[0] = 0; teamsTries = 0; } else { cJSON_Delete(all); if (lg == 0) { teamsTries++; Z.teamsAt = app_now() + 90; snprintf(teamsWhy, sizeof teamsWhy, "Lista da ESPN veio vazia; tentando de novo"); return; } }
   if (lg == 0) net_get("https://site.api.espn.com/apis/site/v2/sports/soccer/bra.2/teams", on_teams, (void *)(uintptr_t)1); }
 int scores_team_count(void) { const cJSON *a = store_node("espnTeams"); return a ? cJSON_GetArraySize(a) : 0; }
 const char *scores_team_id(int i) { return js_str(cJSON_GetArrayItem(store_node("espnTeams"), i), "id", ""); }
@@ -81,9 +84,11 @@ static void ask_weather(void) { char u[300]; snprintf(u, sizeof u, "https://api.
 static void on_loc(int st, const unsigned char *b, size_t len, void *ud) { (void)len; (void)ud; cJSON *j = st == 200 ? net_json(b) : NULL;
   if (j && cJSON_GetObjectItem(j, "latitude")) { Z.lat = js_num(j, "latitude", 0); Z.lon = js_num(j, "longitude", 0); snprintf(Z.city, sizeof Z.city, "%s", js_str(j, "city", "")); ask_weather(); } else Z.wPending = 0; net_json_free(j); }
 
+void scores_teams_now(void) { if (!scores_team_count() && Z.teamsAt > app_now() + 5) Z.teamsAt = 0; } /* etapa-124: the list opened with nothing: ask now */
 void scores_tick(void) {
   static double last; double now = app_now(); if (now - last < 1) return; last = now;
-  if (!scores_team_count() && now > Z.teamsAt) { Z.teamsAt = now + 7 * 86400.0; net_get("https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/teams", on_teams, (void *)(uintptr_t)0); }
+  if (!scores_team_count() && now > Z.teamsAt) { Z.teamsAt = now + 300; if (!teamsWhy[0]) snprintf(teamsWhy, sizeof teamsWhy, "Buscando os times\xe2\x80\xa6");
+    if (!net_get("https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/teams", on_teams, (void *)(uintptr_t)0)) { Z.teamsAt = now + 60; snprintf(teamsWhy, sizeof teamsWhy, "Sem internet; tentando de novo"); } } /* etapa-124: (an answer moves this on; none in 5 min: asked again) */
   const char *t = team_sel(); if (strcmp(t, Z.team)) { snprintf(Z.team, sizeof Z.team, "%s", t); Z.nextAsk = 0; memset(&Z.told, 0, sizeof Z.told); memset(&Z.cur, 0, sizeof Z.cur); }
   if (Z.team[0] && !Z.pending && now >= Z.nextAsk) { ask_games();
     /* a game on (or about to start): every 45 s; one today: every 5 min; none: every half hour */

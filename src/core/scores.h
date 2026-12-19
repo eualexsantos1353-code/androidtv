@@ -7,6 +7,8 @@
 void scores_tick(void);                       /* every frame (asks rarely) */
 int  scores_line(char *out, unsigned cap);    /* 1: "FLA 1 x 0 PAL · 67'" or "Próximo: sáb 16:00 · FLA x PAL" */
 int  weather_line(char *out, unsigned cap);   /* 1: "27° · Nublado" */
-int  scores_team_count(void);                 /* the teams to choose from (cached; asked once a week) */
+int  scores_team_count(void);
+const char *scores_team_status(void); /* etapa-124 */
+void scores_teams_now(void);                 /* the teams to choose from (cached; asked once a week) */
 const char *scores_team_id(int i); const char *scores_team_name(int i);
 #endif

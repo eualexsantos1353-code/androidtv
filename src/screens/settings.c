@@ -208,7 +208,7 @@ static int ext_opts(void) { /* etapa-95: Settings › Plugins: add a repository,
 static int ball_opts(void) { /* etapa-106: your team's games and the weather */
   int pt = !strncmp(i18n_lang(), "pt", 2); Setting *s = &ballS[0];
   set_s(s, "myTeam", pt ? "Meu time" : "My team", pt ? "Gols e placar ao vivo do seu time (Brasileir\xc3\xa3o, Copa do Brasil, Libertadores, Sul-Americana)" : "Your team's live score and goals", NULL, 0, "");
-  { int n = 0; s->dyn[n].v = ""; s->dyn[n].lb = pt ? "Nenhum" : "None"; n++; for (int i = 0; i < scores_team_count() && n < 40; i++) { snprintf(s->dynS[n], 64, "%s", scores_team_id(i)); s->dyn[n].v = s->dynS[n]; s->dyn[n].lb = scores_team_name(i); n++; } s->opts = s->dyn; s->nopts = n; s->raw = 1; }
+  { int n = 0; s->dyn[n].v = ""; s->dyn[n].lb = scores_team_count() ? (pt ? "Nenhum" : "None") : (scores_team_status()[0] ? scores_team_status() : "Buscando os times\xe2\x80\xa6"); n++; scores_teams_now(); /* etapa-124: with no teams yet, why (and asked now) */ for (int i = 0; i < scores_team_count() && n < 40; i++) { snprintf(s->dynS[n], 64, "%s", scores_team_id(i)); s->dyn[n].v = s->dynS[n]; s->dyn[n].lb = scores_team_name(i); n++; } s->opts = s->dyn; s->nopts = n; s->raw = 1; }
   { static const Opt NO[] = { { "out", "Outside films" }, { "always", "Also during films" }, { "off", "Off" } }; set_s(&ballS[1], "teamNotify", pt ? "Avisos de gol" : "Goal notices", pt ? "Come\xc3\xa7o, cada gol e o fim do jogo" : "Kick-off, every goal and full time", NO, 3, "out"); }
   set_s(&ballS[2], "weatherOn", pt ? "Clima" : "Weather", pt ? "A temperatura de onde voc\xc3\xaa est\xc3\xa1, na prote\xc3\xa7\xc3\xa3o de tela" : "The weather where you are, on the screensaver", OO, 2, "true");
   return 3; }
