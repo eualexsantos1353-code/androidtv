@@ -1,3 +1,4 @@
+#include "core/anix.h"
 #include "core/multi.h"
 #include "screens/player.h"
 #include "core/textnorm.h"
@@ -1423,6 +1424,10 @@ static void fill_from_meta(void) {
       int ce = (int)js_num(cur, "episode", -1), seen = 0; const cJSON *after = NULL;
       cJSON_ArrayForEach(v, P.videos) { if (ce >= 0 && (int)js_num(v, "episode", -1) == ce + 1) { nxt = v; break; } if (seen && !after) after = v; if (v == cur) seen = 1; }
       if (!nxt) nxt = after; }
+    if (nxt && !strcmp(P.type, "series") && !strncmp(P.id, "tt", 2) && anix_is(P.type, P.id)) { /* etapa-126: an anime's next episode is never a filler or a recap (the title page's switch); only they are left: the next one as always */
+      char im[24]; snprintf(im, sizeof im, "%.23s", P.id); anix_fill_want(im, P.videos); const cJSON *c = nxt; int guard = 0;
+      while (c && anix_fill_skip() && anix_fill(im, (int)js_num(c, "season", -1), (int)js_num(c, "episode", -1)) && guard++ < 400) { int s = (int)js_num(c, "season", -1), e = (int)js_num(c, "episode", -1); const cJSON *a = NULL, *b = NULL; cJSON_ArrayForEach(v, P.videos) { int vs = (int)js_num(v, "season", -1), ve = (int)js_num(v, "episode", -1); if (vs == s && ve > e && (!a || ve < (int)js_num(a, "episode", 0))) a = v; if (vs == s + 1 && (!b || ve < (int)js_num(b, "episode", 0))) b = v; } c = a ? a : b; }
+      if (c && c != nxt) { double at = 0; const char *rl = js_str(c, "released", ""); struct tm tt; memset(&tt, 0, sizeof tt); if (sscanf(rl, "%d-%d-%d", &tt.tm_year, &tt.tm_mon, &tt.tm_mday) == 3) { tt.tm_year -= 1900; tt.tm_mon--; at = (double)timegm(&tt); } if (at <= (double)time(NULL)) nxt = c; } }
     if (nxt) { const char *rel = js_str(nxt, "released", ""); struct tm tm; memset(&tm, 0, sizeof tm); if (strlen(rel) >= 10 && sscanf(rel, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) nxt = NULL; } } /* not out yet */
     if (cur) snprintf(P.epTitle, sizeof P.epTitle, "%s", js_str(cur, "name", js_str(cur, "title", "")));
     if (nxt) { P.next.has = 1; snprintf(P.next.vid, 80, "%s", js_str(nxt, "id", "")); if (js_num(nxt, "season", -1) >= 0) snprintf(P.next.se, 32, "S%d · E%d", (int)js_num(nxt, "season", 0), (int)js_num(nxt, "episode", 0)); else if (js_num(nxt, "episode", -1) >= 0) snprintf(P.next.se, 32, "E%d", (int)js_num(nxt, "episode", 0)); else P.next.se[0] = 0; snprintf(P.next.title, 256, "%s", js_str(nxt, "name", js_str(nxt, "title", ""))); snprintf(P.next.thumb, 512, "%s", js_str(nxt, "thumbnail", "")); snprintf(P.next.ov, 600, "%s", js_str(nxt, "overview", js_str(nxt, "description", ""))); }
@@ -2138,6 +2143,7 @@ void player_tick(float dt) {
   pl_tick();
   if (audResyncAt > 0 && now_() >= audResyncAt) { audResyncAt = 0; if (P.live && P.seekT < 0) { fprintf(stderr, "[player] audio track changed: the same moment again, in step\n"); video_seek(video_time()); } }
   if (autoNextAt > 0 && now_() >= autoNextAt) { autoNextAt = 0; if (P.failed && P.canNext) { toast(autoNextCr ? T("The TV can't play this format: trying the next stream") : T("This stream didn't open: trying the next one"), 2500, NULL); try_next(); } } /* etapa-93 */
+  { static unsigned ag; if (ag != anix_gen()) { ag = anix_gen(); if (P.next.has && P.season >= 0 && anix_fill_skip() && !strncmp(P.id, "tt", 2)) { int s = -1, e = -1; const char *c = strrchr(P.next.vid, ':'); if (c && c > P.next.vid) { const char *q = c - 1; while (q > P.next.vid && *q != ':') q--; s = atoi(q + 1); e = atoi(c + 1); } if (anix_fill(P.id, s, e)) fill_from_meta(); } } } /* (its fillers known only now) */
   if (P.metaRetryAt && now_() >= P.metaRetryAt) { P.metaRetryAt = 0; if (!P.next.has || !P.videos) ask_meta(); }
   if (P.extRetryAt && now_() >= P.extRetryAt) { P.extRetryAt = 0; load_ext_subs(P.extTry + 1); }
   if (P.adxRetryAt && now_() >= P.adxRetryAt) { P.adxRetryAt = 0; load_addon_subs(P.adxTry + 1); }

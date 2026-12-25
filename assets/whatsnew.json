@@ -1,35 +1,35 @@
 {
- "version": "125",
+ "version": "126",
  "items": [
   {
    "icon": "lib_all",
-   "title": "Saindo esta semana",
-   "text": "Na aba Animes, os episódios da semana com o dia e o número do episódio."
+   "title": "Você está atrasado",
+   "text": "Na aba Animes, os que você segue com episódio novo sem ver, e quantos faltam."
   },
   {
-   "icon": "set_aud",
-   "title": "Áudio só em português e original",
-   "text": "A lista de áudio mostra só português e o idioma original (japonês nos animes). Para ver todas: Ajustes › Áudio › Todas as faixas de áudio."
+   "icon": "lib_cal",
+   "title": "Calendário de animes",
+   "text": "A semana inteira por dia e horário, com quanto falta hoje. A borda marca os que você segue."
   },
   {
-   "icon": "set_look",
-   "title": "Tema Gelo",
-   "text": "Monocromático: só as capas têm cor. Ajustes › Aparência › Tema."
+   "icon": "lib_series",
+   "title": "Temporadas",
+   "text": "Os animes de cada temporada, com filtro de gênero."
+  },
+  {
+   "icon": "p_skip",
+   "title": "Pular fillers e resumos",
+   "text": "Na página do anime, os episódios vêm marcados e o próximo passa por cima deles. Dá para desligar no botão."
   },
   {
    "icon": "lib_prog",
-   "title": "Estatísticas por ano",
-   "text": "Na tela de estatísticas, esquerda e direita trocam entre este ano, o ano passado e tudo."
+   "title": "Ordem para assistir",
+   "text": "Temporadas, filmes e especiais na ordem de lançamento, com o que você já viu marcado."
   },
   {
-   "icon": "lib_prog",
-   "title": "Só horas reais",
-   "text": "Episódios e filmes marcados de uma vez no Trakt não contam mais nas horas nem nos números."
-  },
-  {
-   "icon": "star",
-   "title": "Sugestão do dia",
-   "text": "No Início, um destaque do Pra você que muda a cada dia."
+   "icon": "lib_new",
+   "title": "Continuações que você perdeu",
+   "text": "Temporada nova, filme ou especial do que você já assistiu."
   }
  ],
  "support": {
