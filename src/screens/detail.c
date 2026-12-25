@@ -244,7 +244,7 @@ static void btn_act(int kind) {
   else if (kind == B_LIB) { Item it = meta_item(); int was = lib_has(it.id); sound_play(SND_TOGGLE); cwmenu_fx_lib(!was, &it); lib_toggle(&it); app_refresh_boards(); } /* the chip, as from a card's menu */
   else if (kind == B_EYE) { Item ep; if (revpanel_page_episode(&ep)) { sound_play(SND_TOGGLE); lib_toggle_watched(&ep, js_arr(D.meta, "videos")); app_refresh_boards(); detail_refresh_watched(); } else toggle_watched_all(); } /* (in an episode's reviews: that episode) */
   else if (kind == B_REVIEWS) show_reviews();
-  else if (kind == B_ORDER) { char im[32]; if (imdb_of(im, sizeof im)[0]) aniview_order_open(im, mname()); }
+  else if (kind == B_ORDER) { char im[32]; if (imdb_of(im, sizeof im)[0]) { revpanel_page_close(); /* (the reviews risen: they let down first, or nothing would close them) */ aniview_order_open(im, mname()); } }
   else if (kind == B_FILL) { int on = !anix_fill_skip(); sound_play(SND_TOGGLE); anix_fill_skip_set(on); D.ver++; toast(on ? "Fillers e resumos v\xc3\xa3o ser pulados" : "Fillers e resumos v\xc3\xa3o passar normalmente", 2400, NULL); }
   else if (kind == B_SHUFFLE) play_random();
 }

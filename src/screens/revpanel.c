@@ -222,6 +222,7 @@ static void layout(void) {
   (void)rtl;
 }
 static void tick(float dt) {
+  if (R.page && R.open && !R.closing && (SCR != SCR_DETAIL || !app_overlay)) finish(); /* etapa-127: they belong to the title page: left behind (another sheet took their keys, the page is gone), they never stay over another screen */
   if (!R.open && !R.closing) return;
   timer_tick(&R.in, dt); sglass_tick(&R.glass, dt); nudge_tick(&R.nudge, dt); fpill_tick(&R.pill, dt); fpill_tick(&R.cpill, dt); qt_tick(&R.listY, dt);
   if (R.closing) { if (timer_tick(&R.out, dt) >= 1) finish(); return; }
