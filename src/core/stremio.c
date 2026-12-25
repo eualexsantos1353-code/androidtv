@@ -1007,6 +1007,9 @@ void toast(const char *msg, int ms, const char *key);
 typedef struct { unsigned tok; int anime; StreamGroup res[NRES]; int resIdx[NRES], nres; int pending, total, cancelled, count; StreamPartCb part; StreamDoneCb done; StreamAnsCb ans; void *ud; cJSON *own; } StreamReq;
 typedef struct { StreamReq *req; int idx; char name[96]; } StreamPart;
 static unsigned streamTok;
+/* etapa-129: the addons that failed a request (no answer, an error, not JSON; a 404 is one saying it has nothing) */
+static struct { unsigned tok; int n; char nm[160]; } FAILS[8];
+int sb_streams_failed(unsigned tok, const char **names) { if (!tok || FAILS[tok % 8].tok != tok) return 0; if (names) *names = FAILS[tok % 8].nm; return FAILS[tok % 8].n; }
 static void streams_answer(StreamPart *p, const cJSON *arr) {
   StreamReq *r = p->req; const cJSON *s;
   StreamGroup g; copy_str(g.name, sizeof g.name, p->name); int na = arr ? cJSON_GetArraySize(arr) : 0; if (!r->ans && na > 40) na = 40; /* the best-stream pick reads all of them, as the web does: a 4K-first addon lists its 1080p files late */
@@ -1031,6 +1034,7 @@ static void stream_part_done(StreamPart *p) {
 static void on_streams(int st, const unsigned char *b, size_t n, void *ud) {
   StreamPart *p = ud; StreamReq *r = p->req;
   if (!r->cancelled) { cJSON *j = st == 200 ? net_json(b) : NULL;
+    if ((st != 200 || !j) && st != 404 && FAILS[r->tok % 8].tok == r->tok) { FAILS[r->tok % 8].n++; char *f = FAILS[r->tok % 8].nm; size_t l = strlen(f); if (l + strlen(p->name) + 3 < sizeof FAILS[0].nm) snprintf(f + l, sizeof FAILS[0].nm - l, "%s%s", l ? ", " : "", p->name); }
     if (st != 200 || !j) { if (st > 0 && st != 200) fprintf(stderr, "[addon] streams from %s: HTTP error %d\n", p->name, st); else fprintf(stderr, "[addon] streams from %s: %s\n", p->name, st == 200 ? "not JSON" : "no answer"); } /* (the code says why: refused, not found, the server's own failure) */
     streams_answer(p, js_arr(j, "streams")); net_json_free(j); }
   stream_part_done(p);
@@ -1056,7 +1060,7 @@ int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int m
 }
 /* only >= 0: that one of the addons serving the video (in the user's order), alone */
 static unsigned streams_req(const char *type, const char *vid, int only, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud) {
-  cJSON *a = sb_addons(); StreamReq *r = calloc(1, sizeof *r); r->tok = ++streamTok; r->part = part; r->done = done; r->ans = ans; r->ud = ud; r->anime = sfilter_is_anime(type, vid);
+  cJSON *a = sb_addons(); StreamReq *r = calloc(1, sizeof *r); r->tok = ++streamTok; memset(&FAILS[r->tok % 8], 0, sizeof FAILS[0]); FAILS[r->tok % 8].tok = r->tok; r->part = part; r->done = done; r->ans = ans; r->ud = ud; r->anime = sfilter_is_anime(type, vid);
   const cJSON *own = video_streams(type, vid);
   if (own && only > 0) own = NULL, a = NULL; /* (its own list is the one group) */
   if (own) { r->own = cJSON_Duplicate(own, 1); StreamPart *p = calloc(1, sizeof *p); p->req = r; copy_str(p->name, sizeof p->name, T("This title")); r->pending = r->count = 1;

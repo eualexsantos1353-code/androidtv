@@ -1,6 +1,26 @@
 {
- "version": "128",
+ "version": "129",
  "items": [
+  {
+   "icon": "lib_new",
+   "title": "Aviso de episódio novo",
+   "text": "Ao abrir o Lumen, ele conta o que saiu do que você acompanha."
+  },
+  {
+   "icon": "p_cc",
+   "title": "Duas legendas",
+   "text": "Nas legendas, em Estilo/Atraso: a segunda aparece no topo da tela."
+  },
+  {
+   "icon": "lib_prog",
+   "title": "Seus animes no seu ano",
+   "text": "Quantos viu, horas, gênero preferido e fillers pulados."
+  },
+  {
+   "icon": "check",
+   "title": "Quem não respondeu",
+   "text": "A lista de fontes diz quais addons falharam."
+  },
   {
    "icon": "reviews",
    "title": "Aviso de conteúdo novo",
@@ -10,26 +30,6 @@
    "icon": "g_spark",
    "title": "Selos de qualidade",
    "text": "4K, HDR e som no começo do filme e embaixo do título, com os controles abertos."
-  },
-  {
-   "icon": "check",
-   "title": "Atualização mais firme",
-   "text": "Se o GitHub recusar a consulta, a TV tenta por outro caminho e diz o motivo."
-  },
-  {
-   "icon": "lib_all",
-   "title": "Você está atrasado",
-   "text": "Na aba Animes, os que você segue com episódio novo sem ver, e quantos faltam."
-  },
-  {
-   "icon": "lib_cal",
-   "title": "Calendário de animes",
-   "text": "A semana inteira por dia e horário, com quanto falta hoje. A borda marca os que você segue."
-  },
-  {
-   "icon": "lib_series",
-   "title": "Temporadas",
-   "text": "Os animes de cada temporada, com filtro de gênero."
   }
  ],
  "support": {

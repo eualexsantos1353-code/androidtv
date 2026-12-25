@@ -15,6 +15,7 @@
 #include "screens/splash.h"
 #include "screens/diary.h"
 #include "core/traktsync.h"
+#include "core/anix.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,11 +26,12 @@
 #include <time.h>
 #include <stdint.h>
 
-#define NS 10 /* (etapa-107: the decade, the top five, the persona) */
+#define NS 11 /* etapa-129: your anime */ /* (etapa-107: the decade, the top five, the persona) */
 #define SLIDE_S 7.0
 typedef struct { char name[160], poster[512], bg[512], id[64]; double h; } Top;
 static struct { int open, closing, idx, year, movies, series, eps, mRated, mPlays, mDiary; double hours, month[12]; Top tm, ts; char genre[64], actor[96]; int gn, an;
   Top top5[5]; int ntop; double dec[10]; int decade; char persona[96], personaWhy[160]; int added;
+  int aN, aEps, aSkip; double aH; Top aTop; char aGen[64];
   double at, slideAt; Tween a, k; Orbs orbs; } R;
 static const char *MON[12] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
 
@@ -39,7 +41,7 @@ static void compute(void) {
   time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); R.year = tm.tm_year + 1900 - (tm.tm_mon == 0 ? 1 : 0);
   R.movies = R.series = R.eps = 0; R.mRated = R.mPlays = R.mDiary = 0; R.hours = 0; memset(R.month, 0, sizeof R.month); memset(&R.tm, 0, sizeof R.tm); memset(&R.ts, 0, sizeof R.ts); R.genre[0] = R.actor[0] = 0; R.ntop = 0; memset(R.top5, 0, sizeof R.top5); memset(R.dec, 0, sizeof R.dec); R.decade = 0; R.persona[0] = R.personaWhy[0] = 0;
   char yp[8]; snprintf(yp, sizeof yp, "%d-", R.year);
-  static Cnt gen[64], act[256]; int ng = 0, na = 0;
+  static Cnt gen[64], act[256], agen[32]; int ng = 0, na = 0, nag = 0; R.aN = R.aEps = 0; R.aH = 0; memset(&R.aTop, 0, sizeof R.aTop); R.aGen[0] = 0; { char sk[24]; snprintf(sk, sizeof sk, "aniSkip%d", R.year); R.aSkip = atoi(store_get(sk, "0")); }
   const cJSON *it; cJSON_ArrayForEach(it, lib_all()) {
     const char *ty = js_str(it, "type", ""); if (strcmp(ty, "movie") && strcmp(ty, "series")) continue;
     const cJSON *st = js_obj(it, "state"); const char *lw = js_str(st, "lastWatched", ""); if (strncmp(lw, yp, 5)) continue;
@@ -49,6 +51,9 @@ static void compute(void) {
     Top *tp = sr ? &R.ts : &R.tm; if (h > tp->h) { tp->h = h; snprintf(tp->name, sizeof tp->name, "%s", js_str(it, "name", "")); snprintf(tp->poster, sizeof tp->poster, "%s", js_str(it, "poster", "")); snprintf(tp->id, sizeof tp->id, "%s", js_str(it, "_id", ""));
       Item x; memset(&x, 0, sizeof x); snprintf(x.id, sizeof x.id, "%s", tp->id); snprintf(x.type, sizeof x.type, "%s", ty); snprintf(x.background, sizeof x.background, "%s", js_str(it, "background", "")); snprintf(x.poster, sizeof x.poster, "%s", tp->poster); sb_bg_mid(&x, tp->bg, sizeof tp->bg); }
     const cJSON *m = sb_meta_cached(ty, js_str(it, "_id", "")); int w = (int)(h + 1); const cJSON *g;
+    if (m && anix_is(ty, js_str(it, "_id", ""))) { R.aN++; R.aH += h; if (h > R.aTop.h) { R.aTop.h = h; snprintf(R.aTop.name, sizeof R.aTop.name, "%s", js_str(it, "name", "")); snprintf(R.aTop.poster, sizeof R.aTop.poster, "%s", js_str(it, "poster", "")); }
+      cJSON_ArrayForEach(g, js_arr(m, "genres")) if (cJSON_IsString(g) && strcasecmp(g->valuestring, "Animation") && strcasecmp(g->valuestring, "Anime")) cnt_add(agen, &nag, 32, g->valuestring, w);
+      const cJSON *vs = js_arr(m, "videos"); int nv = vs ? cJSON_GetArraySize(vs) : 0; if (nv > 0 && nv <= WATCH_MAX) { int *fl = calloc((size_t)nv, sizeof *fl); if (fl) { lib_ep_watched_map(it, vs, fl); for (int q = 0; q < nv; q++) R.aEps += fl[q] != 0; free(fl); } } }
     { /* etapa-107: the five most watched, and the decades they come from */
       int at = R.ntop < 5 ? R.ntop : -1; if (at < 0) { int lo = 0; for (int q = 1; q < 5; q++) if (R.top5[q].h < R.top5[lo].h) lo = q; if (R.top5[lo].h < h) at = lo; } else R.ntop++;
       if (at >= 0) { Top *tp5 = &R.top5[at]; memset(tp5, 0, sizeof *tp5); tp5->h = h; snprintf(tp5->name, sizeof tp5->name, "%s", js_str(it, "name", "")); snprintf(tp5->poster, sizeof tp5->poster, "%s", js_str(it, "poster", "")); snprintf(tp5->id, sizeof tp5->id, "%s", js_str(it, "_id", "")); }
@@ -59,6 +64,7 @@ static void compute(void) {
   }
   { const cJSON *lg = store_node("watchLog"); for (int i = 0; i < 12; i++) { char mk[12]; snprintf(mk, sizeof mk, "%d-%02d", R.year, i + 1); double sec = js_num(lg, mk, 0); if (sec > 600) R.month[i] = sec / 3600.0; } } /* etapa-74: the months as they were watched (from now on) */
   int bg = -1, ba = -1; for (int i = 0; i < ng; i++) if (bg < 0 || gen[i].n > gen[bg].n) bg = i; for (int i = 0; i < na; i++) if (ba < 0 || act[i].n > act[ba].n) ba = i;
+  { int ag = -1; for (int i = 0; i < nag; i++) if (ag < 0 || agen[i].n > agen[ag].n) ag = i; if (ag >= 0) snprintf(R.aGen, sizeof R.aGen, "%s", agen[ag].s); }
   if (bg >= 0) snprintf(R.genre, sizeof R.genre, "%s", gen[bg].s); if (ba >= 0 && act[ba].n >= 2) { snprintf(R.actor, sizeof R.actor, "%s", act[ba].s); R.an = act[ba].n; }
   { const TsyncYear *y = tsync_year(); if (y && y->ok && y->year == R.year) { /* etapa-80: Trakt's history knows the whole year, every day: it leads */
       R.hours = y->hours; R.movies = y->movies; R.series = y->series; for (int i = 0; i < 12; i++) if (y->month[i] > R.month[i]) R.month[i] = y->month[i];
@@ -103,7 +109,7 @@ static void ask_metas(void) {
 }
 static Screen scr;
 static void close_(void) { if (!R.open) return; R.closing = 1; tween_to(&R.a, 0, 0.4f, EASE_IN_OUT); if (app_overlay == &scr) app_overlay = NULL; }
-static void go(int d) { int n = R.idx + d; if (n < 0) n = 0; if (n >= NS) { close_(); return; } R.idx = n; R.slideAt = app_now(); tween_set(&R.k, 0); tween_to(&R.k, 1, 0.7f, EASE_OUT); sound_play(SND_TAB); }
+static void go(int d) { int n = R.idx + d; if (n == 8 && !R.aN) n += d; /* (no anime this year: not a slide) */ if (n < 0) n = 0; if (n >= NS) { close_(); return; } R.idx = n; R.slideAt = app_now(); tween_set(&R.k, 0); tween_to(&R.k, 1, 0.7f, EASE_OUT); sound_play(SND_TAB); }
 /* etapa-107: the year as two rows of your own on Home: more of your genre, the best of your decade (removable in Organize Home) */
 static int genre_id(const char *g, int tv) { static const struct { const char *n; int m, t; } G[] = { { "Action", 28, 10759 }, { "Adventure", 12, 10759 }, { "Animation", 16, 16 }, { "Comedy", 35, 35 }, { "Crime", 80, 80 }, { "Documentary", 99, 99 }, { "Drama", 18, 18 }, { "Family", 10751, 10751 }, { "Fantasy", 14, 10765 }, { "Horror", 27, 9648 }, { "Mystery", 9648, 9648 }, { "Romance", 10749, 18 }, { "Science Fiction", 878, 10765 }, { "Sci-Fi", 878, 10765 }, { "Thriller", 53, 80 }, { "War", 10752, 10768 }, { "Western", 37, 37 } };
   for (size_t i = 0; i < sizeof G / sizeof *G; i++) if (!strcasecmp(g, G[i].n)) return tv ? G[i].t : G[i].m; return 0; }
@@ -164,7 +170,13 @@ static void draw(void) {
         { float asp = 0; GLuint t = R.top5[i].poster[0] ? img_get(R.top5[i].poster, 70, 105, &asp) : 0; if (t) gfx_image(t, x + 150, y + 8, 70, 104, 10, WHITE_A(255), 0, 0, 1, 1); }
         text_draw(R.top5[i].name, x + 250, y + 22, 34, 700, WHITE_A(240), 0, 700, ALIGN_LEFT); snprintf(b, sizeof b, !strncmp(i18n_lang(), "pt", 2) ? "%.0f horas" : "%.0f hours", R.top5[i].h < 1 ? 1 : R.top5[i].h); text_draw(b, x + 250, y + 70, 24, 500, WHITE_A(160), 0, 0, ALIGN_LEFT); gfx_opacity_pop(); }
       if (!R.ntop) big(T("Not enough yet"), 420, 64, WHITE_A(200)); break; }
-    case 8: { text_draw(!strncmp(i18n_lang(), "pt", 2) ? "No Lumen, voc\xc3\xaa \xc3\xa9" : "On the Lumen, you are", SB_W / 2, 240, 40, 600, WHITE_A(200), 0, 0, ALIGN_CENTER);
+    case 8: { text_draw("Seus animes do ano", SB_W / 2, 130, 44, 800, acc, 0, 0, ALIGN_CENTER); poster(R.aTop.poster, SB_W / 2 - 440, 260, 560, k); /* etapa-129 */
+      float x = SB_W / 2 - 150, y = 290; snprintf(b, sizeof b, "%d %s", R.aN, R.aN == 1 ? "anime" : "animes"); text_draw(b, x, y, 84, 800, WHITE_A(255), -1.5f, 900, ALIGN_LEFT); y += 116;
+      if (R.aEps) snprintf(b, sizeof b, "%d epis\xc3\xb3""dios vistos deles \xc2\xb7 %.0f horas", R.aEps, R.aH < 1 ? 1 : R.aH); else snprintf(b, sizeof b, "%.0f horas", R.aH < 1 ? 1 : R.aH); text_draw(b, x, y, 34, 600, WHITE_A(215), 0, 900, ALIGN_LEFT); y += 84;
+      text_draw("O que mais te prendeu", x, y, 26, 600, WHITE_A(150), 0, 0, ALIGN_LEFT); y += 38; text_draw(R.aTop.name, x, y, 46, 750, WHITE_A(255), 0, 900, ALIGN_LEFT); y += 92;
+      if (R.aGen[0]) { text_draw("G\xc3\xaanero preferido", x, y, 26, 600, WHITE_A(150), 0, 0, ALIGN_LEFT); y += 38; text_draw(T(R.aGen), x, y, 46, 750, acc, 0, 900, ALIGN_LEFT); y += 92; }
+      if (R.aSkip) { snprintf(b, sizeof b, R.aSkip == 1 ? "%d filler ou resumo pulado" : "%d fillers e resumos pulados", R.aSkip); text_draw(b, x, y, 32, 600, WHITE_A(215), 0, 900, ALIGN_LEFT); } break; }
+    case 9: { text_draw(!strncmp(i18n_lang(), "pt", 2) ? "No Lumen, voc\xc3\xaa \xc3\xa9" : "On the Lumen, you are", SB_W / 2, 240, 40, 600, WHITE_A(200), 0, 0, ALIGN_CENTER);
       if (R.persona[0]) { big(R.persona, 340, 92, acc); text_draw(R.personaWhy, SB_W / 2, 500, 34, 500, WHITE_A(200), 0, 0, ALIGN_CENTER); } else big(T("Not enough yet"), 360, 64, WHITE_A(200)); break; }
     default: lumen_mark_draw(SB_W / 2, 380, 110, 3, 1);
       if (R.genre[0] || R.decade) { const char *t2 = R.added ? (!strncmp(i18n_lang(), "pt", 2) ? "\xe2\x9c\x93 Fileiras do seu ano no In\xc3\xad" "cio" : "\xe2\x9c\x93 Your year's rows are on Home") : (!strncmp(i18n_lang(), "pt", 2) ? "OK: levar o seu ano para o In\xc3\xad" "cio (2 fileiras)" : "OK: take your year to Home (2 rows)");

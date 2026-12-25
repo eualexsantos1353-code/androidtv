@@ -171,6 +171,20 @@ static void show_pref_aud(const char *lang, const char *name) {
   fprintf(stderr, "[audio] %s for this show\n", asSettings ? "as the settings say" : "kept");
 }
 static const char *aud_want(void) { const char *al = js_str(show_pref(), "al", NULL); if (al && *al) return al; return aud_setting(); }
+/* etapa-129: a second subtitle at the top of the picture, in another language (Style/Delay, "Segunda legenda"): the first
+   downloadable one of that language in the lists; the main one stays as it is */
+static const char *const S2_CODE[5] = { "", "eng", "pob", "spa", "jpn" }, *const S2_NAME[5] = { "Desligada", "Ingl\xc3\xaas", "Portugu\xc3\xaas", "Espanhol", "Japon\xc3\xaas" };
+static struct { Cue *c; int n, tries, state, said; unsigned tok; char vid[SB_VID], want[8], tried[4][400]; double at; } S2; /* state 0 looking, 1 loading, 2 on, 3 none */
+static int s2_idx(void) { const char *v = store_get("subs2", ""); for (int i = 0; i < 5; i++) if (!strcmp(S2_CODE[i], v)) return i; return 0; }
+static void s2_clear(void) { subs_free(S2.c, S2.n); unsigned t = S2.tok + 1; memset(&S2, 0, sizeof S2); S2.tok = t; }
+static void on_s2(int st, Cue *c, int n, void *ud) { free(subs_take_script()); if (!P.open || (unsigned)(uintptr_t)ud != S2.tok) { subs_free(c, n); return; } if (n > 0) { S2.c = c; S2.n = n; S2.state = 2; } else { subs_free(c, n); S2.state = 0; } fprintf(stderr, "[subs] second: %d lines (HTTP %d)\n", n, st); }
+static void s2_tick(void) {
+  int k = P.isTrailer || live_title() ? 0 : s2_idx(); const char *w = S2_CODE[k]; if (!k) { if (S2.c || S2.want[0]) s2_clear(); return; }
+  if (strcmp(S2.want, w) || strcmp(S2.vid, P.vid)) { s2_clear(); snprintf(S2.want, sizeof S2.want, "%s", w); snprintf(S2.vid, sizeof S2.vid, "%s", P.vid); }
+  if (S2.state || !P.live || now_() - S2.at < 0.5) return; S2.at = now_();
+  const SubEntry *b = NULL; for (int pass = 0; pass < 2 && !b; pass++) for (int l = 0; l < 2 && !b; l++) { const SubEntry *e = l ? P.adx : P.ext; int n = l ? P.nAdx : P.nExt; for (int i = 0; i < n && !b; i++) { if (e[i].forced || !lang_match(e[i].lang, w) || (!pass && !variant_ok(e[i].lang, w))) continue; int was = 0; for (int q = 0; q < S2.tries; q++) was |= !strncmp(S2.tried[q], e[i].url, 399); if (!was) b = &e[i]; } }
+  if (!b || S2.tries >= 4) { if (P.extLoading || P.adxLoading) return; S2.state = 3; if (!S2.said) { S2.said = 1; char m[120]; snprintf(m, sizeof m, "N\xc3\xa3o achei a segunda legenda: %s", S2_NAME[k]); toast(m, 3000, NULL); } return; }
+  snprintf(S2.tried[S2.tries++], 400, "%s", b->url); S2.state = 1; subs_load_lang(b->url, b->lang, on_s2, (void *)(uintptr_t)S2.tok); }
 static void auto_sub(void) {
   if (P.autoSubDone || strcmp(P.curSub, "off")) return;
   const cJSON *sp = show_pref(); const char *pk = js_str(sp, "sk", ""), *pn = js_str(sp, "sn", "");

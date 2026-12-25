@@ -123,6 +123,7 @@ unsigned sb_streams(const char *type, const char *vid, StreamPartCb part, Stream
 typedef void (*StreamAnsCb)(int pending, int count, void *ud);
 unsigned sb_streams_ex(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud);
 /* the addons that serve streams for this video, in the user's order (their names); then one of them alone, by that place */
+int sb_streams_failed(unsigned tok, const char **names); /* how many of its addons failed, and which (kept for the last few requests) */
 int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int max);
 unsigned sb_streams_one(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud);
 void sb_stream_info(const Stream *s, char *out, size_t cap);

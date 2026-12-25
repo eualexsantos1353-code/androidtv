@@ -1095,7 +1095,9 @@ static void next_auto(void) {
     if (!P.nx.done) { if (PL.done) nx_finish(); else PL.adopt = P.nx.tok; } return; }
   sb_streams(P.type, nv, nx_part, nx_done, (void *)(uintptr_t)P.nx.tok);
 }
+static int nextSkip; /* fillers and recaps passed over by the next episode chosen */
 static void go_next(void) {
+  if (P.next.has && nextSkip) { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); char k[24], v[12]; snprintf(k, sizeof k, "aniSkip%d", tm.tm_year + 1900); snprintf(v, sizeof v, "%d", atoi(store_get(k, "0")) + nextSkip); store_set(k, v); nextSkip = 0; } /* etapa-129: counted for your year */
   if (P.next.has && !P.nextTried) { P.nextTried = 1; next_auto(); }
   else if (P.next.has) { mark_watched(); snprintf(closeVid, sizeof closeVid, "%s", P.next.vid); close_player(1, 0); }
   else if (P.sim) close_player(0, 1);
@@ -1425,9 +1427,9 @@ static void fill_from_meta(void) {
       cJSON_ArrayForEach(v, P.videos) { if (ce >= 0 && (int)js_num(v, "episode", -1) == ce + 1) { nxt = v; break; } if (seen && !after) after = v; if (v == cur) seen = 1; }
       if (!nxt) nxt = after; }
     if (nxt && !strcmp(P.type, "series") && !strncmp(P.id, "tt", 2) && anix_is(P.type, P.id)) { /* etapa-126: an anime's next episode is never a filler or a recap (the title page's switch); only they are left: the next one as always */
-      char im[24]; snprintf(im, sizeof im, "%.23s", P.id); anix_fill_want(im, P.videos); const cJSON *c = nxt; int guard = 0;
+      char im[24]; snprintf(im, sizeof im, "%.23s", P.id); anix_fill_want(im, P.videos); const cJSON *c = nxt; int guard = 0; nextSkip = 0;
       while (c && anix_fill_skip() && anix_fill(im, (int)js_num(c, "season", -1), (int)js_num(c, "episode", -1)) && guard++ < 400) { int s = (int)js_num(c, "season", -1), e = (int)js_num(c, "episode", -1); const cJSON *a = NULL, *b = NULL; cJSON_ArrayForEach(v, P.videos) { int vs = (int)js_num(v, "season", -1), ve = (int)js_num(v, "episode", -1); if (vs == s && ve > e && (!a || ve < (int)js_num(a, "episode", 0))) a = v; if (vs == s + 1 && (!b || ve < (int)js_num(b, "episode", 0))) b = v; } c = a ? a : b; }
-      if (c && c != nxt) { double at = 0; const char *rl = js_str(c, "released", ""); struct tm tt; memset(&tt, 0, sizeof tt); if (sscanf(rl, "%d-%d-%d", &tt.tm_year, &tt.tm_mon, &tt.tm_mday) == 3) { tt.tm_year -= 1900; tt.tm_mon--; at = (double)timegm(&tt); } if (at <= (double)time(NULL)) nxt = c; } }
+      if (c && c != nxt) { double at = 0; const char *rl = js_str(c, "released", ""); struct tm tt; memset(&tt, 0, sizeof tt); if (sscanf(rl, "%d-%d-%d", &tt.tm_year, &tt.tm_mon, &tt.tm_mday) == 3) { tt.tm_year -= 1900; tt.tm_mon--; at = (double)timegm(&tt); } if (at <= (double)time(NULL)) { nxt = c; nextSkip = guard; } } }
     if (nxt) { const char *rel = js_str(nxt, "released", ""); struct tm tm; memset(&tm, 0, sizeof tm); if (strlen(rel) >= 10 && sscanf(rel, "%d-%d-%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday) == 3) { tm.tm_year -= 1900; tm.tm_mon--; if (timegm(&tm) > time(NULL)) nxt = NULL; } } /* not out yet */
     if (cur) snprintf(P.epTitle, sizeof P.epTitle, "%s", js_str(cur, "name", js_str(cur, "title", "")));
     if (nxt) { P.next.has = 1; snprintf(P.next.vid, 80, "%s", js_str(nxt, "id", "")); if (js_num(nxt, "season", -1) >= 0) snprintf(P.next.se, 32, "S%d · E%d", (int)js_num(nxt, "season", 0), (int)js_num(nxt, "episode", 0)); else if (js_num(nxt, "episode", -1) >= 0) snprintf(P.next.se, 32, "E%d", (int)js_num(nxt, "episode", 0)); else P.next.se[0] = 0; snprintf(P.next.title, 256, "%s", js_str(nxt, "name", js_str(nxt, "title", ""))); snprintf(P.next.thumb, 512, "%s", js_str(nxt, "thumbnail", "")); snprintf(P.next.ov, 600, "%s", js_str(nxt, "overview", js_str(nxt, "description", ""))); }
@@ -2127,7 +2129,7 @@ void player_tick(float dt) {
   coll_next_check();
   hub_tick(dt);
   hand_tick(dt);
-  subs_pump(); /* subtitle files and lists, fetched on their own threads */
+  s2_tick(); subs_pump(); /* subtitle files and lists, fetched on their own threads */
   if (!P.open) return; video_pump(); sync_tick();
   css();
   Mo *mo[] = { &P.pgA, &P.pgY, &P.in, &P.artA, &P.ttlA, &P.ttlX, &P.ttlY, &P.barA, &P.barY, &P.btnA, &P.btnY, &P.topR, &P.topY, &P.dim, &P.dimT, &P.vig, &P.pzA, &P.bufA, &P.lnA, &P.pwA, &P.pwF, &P.skA, &P.skS, &P.knA,

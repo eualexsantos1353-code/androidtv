@@ -159,7 +159,13 @@ static void draw_subs_lines(void) {
 static void draw_subs_(void);
 /* the subtitles */
 static void draw_subs(void) { text_zoom_off(1); draw_subs_(); text_zoom_off(0); } /* (at their own brightness under every tray: an open tray lifts them over it, never dims them) */
+/* the second subtitle: at the top, a little smaller, stepping aside for the controls */
+static void draw_sub2(void) { if (S2.state != 2 || !S2.n) return; float a = 1 - P.ttlA.v; if (a < 0.02f) return; double t = video_time(); const Cue *f = NULL; for (int i = 0; i < S2.n; i++) if (t >= S2.c[i].s && t <= S2.c[i].e) f = &S2.c[i]; if (!f) return;
+  const SubStyle *st = sub_style(); int px = (int)(st->px * 0.78f); float lh = px * 1.32f, y = 56; char b[1024]; snprintf(b, sizeof b, "%s", f->t); gfx_opacity_push(a);
+  for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n")) { static const float ox[8] = { -2, 2, 0, 0, -1, 1, -1, 1 }, oy[8] = { 0, 0, -2, 2, -1, 1, 1, -1 }; for (int d = 0; d < 8; d++) text_draw(l, SB_W / 2 + ox[d], y + oy[d], px, subw(), BLACK_A(255), 0, 0, ALIGN_CENTER); text_draw(l, SB_W / 2, y, px, subw(), RGB(0xff, 0xe9, 0x9a), 0, 0, ALIGN_CENTER); y += lh; }
+  gfx_opacity_pop(); }
 static void draw_subs_(void) {
+  draw_sub2();
   subDrew = 0; draw_subs_lines(); float a = P.posA.v;
   if (asssubs_on()) { asssubs_sample(a > 0.01f); return; }
   if (player_sub_scope() == 2) return; /* (the TV draws them: no sample of ours over its lines) */ /* a styled track: its own lines show the style being set (the file's nearest one when none is due), never a plain sample over them */
