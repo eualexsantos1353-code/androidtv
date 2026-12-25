@@ -1,5 +1,11 @@
 {
 "__name": "Português (Brasil)",
+"Obscene language": "Linguagem obscena",
+"Alcohol and drugs": "Álcool e drogas",
+"Frightening": "Assustador",
+"Mild": "Leve",
+"Moderate": "Moderado",
+"Severe": "Grave",
 " peers": " peers",
 "+ Library": "+ Biblioteca",
 "1 MB/s": "1 MB/s",

@@ -97,6 +97,7 @@ typedef struct { int resX, resY, nst; AssStyle st[48]; char main[64]; } AssHdr;
 typedef struct {
   int num, type, n, kind;            /* kind 0 = not text, 1 SubRip-like text, 2 ASS */
   char codec[32], lang[16], bcp[24], name[128]; int def, forced, sdh, encrypted, channels;
+  int trc; /* Lumen: the picture's transfer (its Colour): 16 PQ (HDR10), 18 HLG, 1... none of them; 0 not said */
   int dvProfile, dvEl;               /* Dolby Vision (its BlockAdditionMapping): the profile (0 none), an enhancement layer */
   unsigned char *priv; long privLen; int compAlgo; unsigned char *compSet; long compSetLen; int hasComp;
 } Track;
@@ -183,11 +184,14 @@ static int each_addmap(void *c_, unsigned id, long d, long long sz, long at) { C
   if (id == ID_BLOCKADDTYPE) c->which = (int)read_uint(c->b, d, sz);
   else if (id == ID_BLOCKADDEXTRA && sz >= 4) c->pos = d;
   return 0; }
+static int each_colour(void *c_, unsigned id, long d, long long sz, long at) { Ctx *c = c_; (void)at; if (id == 0x55BA && sz >= 0) c->t->trc = (int)read_uint(c->b, d, sz); return 0; }
+static int each_video(void *c_, unsigned id, long d, long long sz, long at) { Ctx *c = c_; (void)at; if (id == 0x55B0 && sz >= 0) each(c->b, c->n, d, d + (long)sz, each_colour, c); return 0; }
 static int each_track(void *c_, unsigned id, long d, long long sz, long at) { Ctx *c = c_; Track *t = c->t; (void)at; if (sz < 0) return 0;
   switch (id) {
     case ID_BLOCKADDMAP: { Ctx k = *c; k.which = 0; k.pos = -1; each(c->b, c->n, d, d + (long)sz, each_addmap, &k);
       if (k.pos >= 0 && (k.which == 0x64766343 || k.which == 0x64767643 || k.which == 0x64767743)) { cu8 *r = c->b + k.pos;
         t->dvProfile = r[2] >> 1; t->dvEl = (r[3] >> 1) & 1; } } break;
+    case 0xE0: each(c->b, c->n, d, d + (long)sz, each_video, c); break; /* the picture: whether it is HDR */
     case ID_AUDIO: each(c->b, c->n, d, d + (long)sz, each_audio, c); break; /* the channels, for the audio choice */
     case ID_TRACKNUM: t->num = (int)read_uint(c->b, d, sz); break;
     case ID_TRACKTYPE: t->type = (int)read_uint(c->b, d, sz); break;
@@ -944,6 +948,11 @@ int mkv_audio_tracks(MkvSession *s, MkvAudio *out, int max) {
 int mkv_dovi(MkvSession *s, int *el) {
   if (!s) return -1; lock(s); int p = -1;
   if (s->listed) { p = 0; for (int k = 0; k < s->info.ntr; k++) if (s->info.tr[k].type == 1) { p = s->info.tr[k].dvProfile; if (el) *el = s->info.tr[k].dvEl; break; } }
+  unlock(s); return p;
+}
+int mkv_transfer(MkvSession *s) {
+  if (!s) return -1; lock(s); int p = -1;
+  if (s->listed) { p = 0; for (int k = 0; k < s->info.ntr; k++) if (s->info.tr[k].type == 1) { p = s->info.tr[k].trc; break; } }
   unlock(s); return p;
 }
 int mkv_video_codec(MkvSession *s, char *out, int cap) {

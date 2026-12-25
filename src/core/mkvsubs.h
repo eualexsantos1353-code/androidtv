@@ -25,6 +25,7 @@ int  mkv_listed(MkvSession *s);                      /* 1 once the file's tracks
 int  mkv_tracks(MkvSession *s, MkvTrack *out, int max);
 int  mkv_audio_tracks(MkvSession *s, MkvAudio *out, int max);  /* once listed: codec (A_DTS, A_AC3...), language, channels */
 int  mkv_video_codec(MkvSession *s, char *out, int cap);
+int  mkv_transfer(MkvSession *s);                     /* once listed: the picture's transfer (16 HDR10, 18 HLG, 0 the file does not say), -1 not known yet */
 int  mkv_dovi(MkvSession *s, int *el);               /* once listed: the first video track's Dolby Vision profile (0 none; *el: an enhancement layer), -1 not known yet */
 int  mkv_has_index(MkvSession *s);
 /* styled ASS: mkv_style keeps track n's events as the file has them (its lines read so far are read again); new ones

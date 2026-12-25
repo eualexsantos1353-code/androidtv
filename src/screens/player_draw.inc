@@ -287,32 +287,22 @@ static void draw_osd(void) {
   if (P.bufA.v > 0.001f) { gfx_opacity_push(P.bufA.v); float cx = W / 2, cy = H / 2 - 62 + 40; gfx_ring(cx - 40, cy - 40, 80, 80, 40, 5, WHITE_A(36));
     float ph = clock_ph(0.9) * 6.2832f; for (int i = 0; i <= 20; i++) { float an = ph - 2.356f + 1.5708f * i / 20; gfx_circle(cx + cosf(an) * 37.5f, cy + sinf(an) * 37.5f, 2.5f, ACC2); }
     xline_draw(&stX[1], status, cx, cy + 40 + 22, 24, WHITE_A(204), 0, ALIGN_CENTER); gfx_opacity_pop(); }
-  /* top left, as the film starts, for 6 s (under the peers chip while the controls show it): one glass pill like the peers chip, the age in a small
-     accent badge, then what for, each with three small dots for how much; the reasons come in one after the other */
-  if (P.pgA.v > 0.001f) { float x = 72 + P.pgY.v, y = 52 + 150 * P.ttlA.v, h = 52, /* etapa-87: under the title, now up top */ t = (float)(now_() - P.pg.at); char ag[40]; if (P.pg.age > 0) snprintf(ag, sizeof ag, "%d+", P.pg.age); else snprintf(ag, sizeof ag, "%s", T("All ages"));
-    static float nw[PG_CATS]; static unsigned lg; if (lg != i18n_gen() || !nw[0]) { lg = i18n_gen(); for (int c = 0; c < PG_CATS; c++) nw[c] = text_width(parental_cat_name(c), 22, 600, 0); }
-    float bw = text_width(ag, 25, 800, 0) + 22, /* (the age a step above the rest) */ w = 9 + bw + 16; for (int i = 0; i < P.pg.g.n; i++) w += nw[P.pg.g.cat[i]] + 9 + 2 * 10 + 7 + (i + 1 < P.pg.g.n ? 20 : 18); if (!P.pg.g.n) w = 9 + bw + 9; /* (the age alone) */
-    gfx_opacity_push(P.pgA.v);
+  /* top left, as the film starts: the reasons and how much (notice_lines); the age alone when the guide has none */
+  if (P.pgA.v > 0.001f) { float x = 72 + P.pgY.v, y = 52 + (QT.top > 60 ? QT.top - 52 : 150) * P.ttlA.v, h = 52, /* etapa-87: under the title, now up top */ t = (float)(now_() - P.pg.at); char ag[40]; if (P.pg.age > 0) snprintf(ag, sizeof ag, "%d+", P.pg.age); else snprintf(ag, sizeof ag, "%s", T("All ages"));
+    if (P.pg.g.n) { gfx_opacity_push(P.pgA.v * (1 - P.pzA.v)); notice_lines(x, y, t); gfx_opacity_pop(); } /* etapa-128 (paused: the story is there) */
+    else { gfx_opacity_push(P.pgA.v);
     if (!P.pg.g.n) { /* the age alone: one pill, the official rating beside it when there is one ("TV-MA · 16+") */
       char one[200]; int same = !P.pg.cert[0] || !strcmp(P.pg.cert, ag) || (atoi(P.pg.cert) == P.pg.age && strchr(P.pg.cert, '+')); snprintf(one, sizeof one, same ? "%s" : "%s  ·  %s", same ? ag : P.pg.cert, ag);
       if (P.pg.desc[0]) { size_t l = strlen(one); snprintf(one + l, sizeof one - l, "  ·  %s", P.pg.desc); } /* and what for, as the rating says */
       float ow = text_width(one, 25, 800, 0) + 48; lglass_shell(x, y, ow, h, h / 2, RGBA(10, 12, 22, 150), 1); text_draw(one, x + ow / 2, y + (h - text_line_height(25)) / 2, 25, 800, WHITE_A(250), 0, 0, ALIGN_CENTER);
       gfx_opacity_pop(); }
-    else {
-    lglass_shell(x, y, w, h, h / 2, RGBA(10, 12, 22, 150), 1);
-    float bx = x + 7, by = y + 7; gfx_rrect(bx, by, bw, h - 14, (h - 14) / 2, acc_a(0.35f)); text_draw(ag, bx + bw / 2, by + (h - 14 - text_line_height(25)) / 2, 25, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
-    float rx = bx + bw + 16, ry = y + (h - text_line_height(22)) / 2, cy = y + h / 2;
-    for (int i = 0; i < P.pg.g.n; i++) { float k = (t - 0.25f - i * 0.12f) / 0.35f; k = k < 0 ? 0 : k > 1 ? 1 : k; k = 1 - (1 - k) * (1 - k); int c = P.pg.g.cat[i], lv = P.pg.g.lvl[i];
-      if (k > 0.004f) { gfx_opacity_push(k); text_draw(parental_cat_name(c), rx, ry, 22, 600, WHITE_A(225), 0, 0, ALIGN_LEFT);
-        for (int d = 0; d < 3; d++) gfx_circle(rx + nw[c] + 9 + 3.5f + d * 10, cy, 3.5f, d < lv ? (lv == PG_SEVERE ? RGB(0xf0, 0xb9, 0x4a) : WHITE_A(220)) : WHITE_A(55));
-        gfx_opacity_pop(); }
-      rx += nw[c] + 9 + 2 * 10 + 7 + 20; }
-    gfx_opacity_pop(); } }
+    } }
   /* top left, with the controls: a torrent's peers and speed */
   if (P.p2pA.v > 0.001f) { gfx_opacity_push(P.p2pA.v); static TMemo p2W; float tw = tm_width(&p2W, P.p2pLine, 24, 600, 0), w = 16 + 10 + 12 + tw + 20 + 4;
     float px = SB_W / 2 - w / 2; /* etapa-87: top centre (the title has the top left) */
     lglass_shell(px, 52, w, 46, 23, RGBA(10, 12, 22, 150), 1); gfx_circle(px + 2 + 16 + 5, 52 + 23, 5, RGB(0x4a, 0xde, 0x80));
     xline_draw(&stX[2], P.p2pLine, px + 2 + 16 + 10 + 12, 52 + (46 - text_line_height(24)) / 2, 24, WHITE_A(255), 0, ALIGN_LEFT); gfx_opacity_pop(); }
+  quality_tick(); { float k = QT.a * (1 - P.topR.v) * (1 - P.ttlA.v); if (k > 0.004f && QT.n) { gfx_opacity_push(k); tags_draw(W - 64, 52, 1); gfx_opacity_pop(); } } /* etapa-128: as the film starts, for 6 s */
   /* top right: the clock, the pages' own (a new minute: only its changed digits crossfade), and when it ends */
   if (P.topR.v > 0.001f) { gfx_opacity_push(P.topR.v); gfx_offset_push(0, P.topY.v);
     app_clock_draw(W - 64, 46, 1);
@@ -334,7 +324,7 @@ static void draw_osd(void) {
     float lw, lh; GLuint t = logo_fit(340, 88, &lw, &lh); int nm = name_shown(t), nl = 0; static TMemo nmW; if (nm) { nl = tm_wrap(&nmW, P.name, 900, 2, 36, 800, -1); lh = nl * 36 * 1.05f; }
     float lgTop = 48; gfx_offset_push(-P.ttlX.v, -P.ttlY.v * 0.5f); /* (it comes in from above, not from below) */
     if (hasSe) seTop = lgTop + lh + 12;
-    { float py = (hasSe ? seTop + 36 : lgTop + lh) + 18; /* paused: PAUSED, then the episode's (or film's) story */
+    { float py = (hasSe ? seTop + 36 : lgTop + lh) + 18; QT.top = py; if (QT.n) { tags_draw(bx, py - 2, 0); py += 58; QT.top = py; } /* etapa-128: the quality, under the title */ /* paused: PAUSED, then the episode's (or film's) story */
       if (P.pzA.v > 0.001f) { static UMemo pzU; const char *pz = um_upper(&pzU, T("Paused")); text_draw(pz, bx, py, 22, 700, WHITE_A((int)(199 * P.pzA.v)), 6, 0, ALIGN_LEFT);
         const char *ov = NULL; if (P.videos) { const cJSON *e; cJSON_ArrayForEach(e, P.videos) if (!strcmp(js_str(e, "id", ""), P.vid)) { ov = js_str(e, "overview", js_str(e, "description", NULL)); break; } }
         if ((!ov || !*ov) && !episodic() && P.meta) ov = js_str(P.meta, "description", NULL);
@@ -348,7 +338,8 @@ static void draw_osd(void) {
     gfx_offset_pop(); /* (the top's own) */
     if (P.nchip) { float cx = bx, L24 = text_line_height(24);
       for (int i = 0; i < P.nchip; i++) { float k = kf(P.chip[i].at, .42f, C_OUT, P.chip[i].delay); if (P.chip[i].at && now_() - P.chip[i].at < P.chip[i].delay) k = 0; /* the entrance keeps its first frame through the delay */
-        if (P.chip[i].sep) { cx += 4; gfx_rect(cx, infTop + 6 + 8 * (1 - k), 2, 34, WHITE_A((int)(115 * k))); cx += 2 + 16; continue; }
+        if (QT.n && !P.chip[i].icon && !P.chip[i].sep && strcmp(P.chip[i].t, P.sizeTxt)) continue; /* (the size, HDR and sound format are the tags under the title) */
+        if (P.chip[i].sep) { if (cx <= bx) continue; cx += 4; gfx_rect(cx, infTop + 6 + 8 * (1 - k), 2, 34, WHITE_A((int)(115 * k))); cx += 2 + 16; continue; }
         static TMemo chW[8]; int b = P.chip[i].bold; float tw = tm_width(&chW[i], P.chip[i].t, 24, b ? 800 : 600, b ? 0.5f : 0), cy = infTop + 8 * (1 - k);
         float xk = P.chip[i].xAt ? clampf((float)((now_() - P.chip[i].xAt) / 0.26), 0, 1) : 1; xk = 1 - (1 - xk) * (1 - xk) * (1 - xk); if (xk >= 1) P.chip[i].xAt = 0; /* its words changing */
         if (xk < 1) tw = P.chip[i].oldW + (tw - P.chip[i].oldW) * xk;

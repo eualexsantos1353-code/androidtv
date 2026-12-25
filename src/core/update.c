@@ -41,6 +41,7 @@
 #else
 #define UPD_GH "https://api.github.com/repos/stremio-origin/" SB_REPO "/releases?per_page=8"
 #endif
+#define UPD_LATEST "https://github.com/eualexsantos1353-code/androidtv/releases/latest/download/lumen.json" /* etapa-128: the same news as a plain file of the last release: no hourly limit per address, as the list has (60 an hour, shared behind a provider's NAT) */
 #define UPD_MAN "https://stremio-origin.github.io/" SB_REPO "/api/apps/" SB_APP_ID "/manifest.json"
 typedef struct { char ver[24], url[512], sha[72]; char notes[5][256]; int nnotes; } Rel;
 static struct {
@@ -116,7 +117,9 @@ static int notes_from(const char *md, char out[5][256]) {
 static void pill_show(void);
 static double nextAt; static int forceCheck, pillPend; /* the next check while the app stays open; a check that skips the 6-hour rest; a notice that waits for the film to end */
 static int reached; /* the release list or the listing answered: finding nothing for this package then means nothing newer */
+static int apiSt; /* the list's own answer, for the words (the plain file's may be another) */
 static int lastSt; /* the list's HTTP answer (0: none), for the log when it could not be read */
+const char *update_why(void) { static char b[96]; if (apiSt == 403 || apiSt == 429) return "N\xc3\xa3o verificado: limite do GitHub"; if (apiSt <= 0) return "N\xc3\xa3o verificado: sem resposta da rede"; snprintf(b, sizeof b, "N\xc3\xa3o verificado: erro %d do GitHub", apiSt); return b; }
 static void done(const Rel *best, int manual) {
   char at[32]; snprintf(at, sizeof at, "%.0f", now_ms()); store_set("updAt", at);
   if (best && U.cur[0] && ver_cmp(best->ver, U.cur) > 0) {
@@ -127,7 +130,7 @@ static void done(const Rel *best, int manual) {
     int none = best || reached;
     U.has = 0; U.state = none ? UPD_NONE : UPD_ERROR; store_remove("updVer");
     if (none) fprintf(stderr, "[update] up to date\n"); else if (lastSt > 0) fprintf(stderr, "[update] could not check (HTTP %d%s)\n", lastSt, lastSt == 200 ? ", not a release list" : ""); else fprintf(stderr, "[update] could not check (no answer: offline, no name lookup or too slow)\n");
-    if (manual) toast(T(none ? "You have the latest version" : "Could not check for updates"), 2000, NULL);
+    if (manual) toast(none ? T("You have the latest version") : update_why(), 2000, NULL);
     if (!none && U.started) nextAt = app_now() + 600; /* no answer (the network not up yet, the site away): again in 10 minutes */
   }
   changed();
@@ -153,7 +156,7 @@ static void on_releases(int st, const unsigned char *body, size_t len, void *ud)
   (void)len; int manual = (int)(size_t)ud; Rel best; int has = 0; memset(&best, 0, sizeof best); lastSt = st;
   cJSON *list = st == 200 ? cJSON_Parse((const char *)body) : NULL, *r, *a;
   const char *pre = SB_PKG_PREFIX; size_t pl = strlen(pre);
-  cJSON *arr = cJSON_IsArray(list) ? list : NULL; reached = arr != NULL;
+  cJSON *arr = cJSON_IsArray(list) ? list : NULL; reached = arr != NULL; apiSt = st;
   cJSON_ArrayForEach(r, arr) {
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "draft")) || cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "prerelease"))) continue;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "assets")) {
@@ -171,7 +174,7 @@ static void on_releases(int st, const unsigned char *body, size_t len, void *ud)
   }
   cJSON_Delete(list);
 #ifdef SB_ANDROIDTV
-  done(has ? &best : NULL, manual); (void)on_manifest; /* (Android TV: its releases only; the Homebrew manifest holds a webOS package) */
+  if (reached) done(has ? &best : NULL, manual); else { fprintf(stderr, "[update] the release list: HTTP %d; asking the last release's own file\n", st); net_get_timeout(UPD_LATEST, 15000, on_manifest, ud); } /* (never the Homebrew manifest: it holds a webOS package) */
 #else
   if (has) done(&best, manual); else { const char *mf = getenv("SB_UPD_MAN"); net_get_timeout(mf ? mf : UPD_MAN, 15000, on_manifest, ud); } /* (SB_UPD_MAN: development, another manifest) */
 #endif

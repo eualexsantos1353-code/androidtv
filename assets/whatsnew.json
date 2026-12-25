@@ -1,6 +1,21 @@
 {
- "version": "126",
+ "version": "128",
  "items": [
+  {
+   "icon": "reviews",
+   "title": "Aviso de conteúdo novo",
+   "text": "No começo do filme: barra branca, um motivo por linha e o nível escrito."
+  },
+  {
+   "icon": "g_spark",
+   "title": "Selos de qualidade",
+   "text": "4K, HDR e som no começo do filme e embaixo do título, com os controles abertos."
+  },
+  {
+   "icon": "check",
+   "title": "Atualização mais firme",
+   "text": "Se o GitHub recusar a consulta, a TV tenta por outro caminho e diz o motivo."
+  },
   {
    "icon": "lib_all",
    "title": "Você está atrasado",
@@ -15,21 +30,6 @@
    "icon": "lib_series",
    "title": "Temporadas",
    "text": "Os animes de cada temporada, com filtro de gênero."
-  },
-  {
-   "icon": "p_skip",
-   "title": "Pular fillers e resumos",
-   "text": "Na página do anime, os episódios vêm marcados e o próximo passa por cima deles. Dá para desligar no botão."
-  },
-  {
-   "icon": "lib_prog",
-   "title": "Ordem para assistir",
-   "text": "Temporadas, filmes e especiais na ordem de lançamento, com o que você já viu marcado."
-  },
-  {
-   "icon": "lib_new",
-   "title": "Continuações que você perdeu",
-   "text": "Temporada nova, filme ou especial do que você já assistiu."
   }
  ],
  "support": {

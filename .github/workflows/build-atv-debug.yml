@@ -97,4 +97,6 @@ jobs:
           F="stremio-origin-androidtv-${SB_VERSION}.apk"
           cp androidtv/app/build/outputs/apk/debug/app-debug.apk "/tmp/$F"
           NOTE="$(jq -r '[.items[]?.title] | map("- " + .) | join("\n")' assets/whatsnew.json 2>/dev/null || true)"
-          gh release create "lumen-${SB_VERSION}" "/tmp/$F" -R "${{ github.repository }}" --title "Lumen ${SB_VERSION}" --notes "${NOTE:-Etapa nova}" || echo "release not made"
+          # etapa-128: the version, address and SHA-256 as a plain file, for a TV the API turns away (its hourly limit)
+          jq -n --arg v "$SB_VERSION" --arg u "https://github.com/${{ github.repository }}/releases/download/lumen-${SB_VERSION}/$F" --arg h "$(sha256sum "/tmp/$F" | cut -d' ' -f1)" --argjson n "$(jq '[.items[]?.title][:5]' assets/whatsnew.json)" '{version:$v,ipkUrl:$u,ipkHash:{sha256:$h},notes:$n}' > /tmp/lumen.json
+          gh release create "lumen-${SB_VERSION}" "/tmp/$F" /tmp/lumen.json -R "${{ github.repository }}" --title "Lumen ${SB_VERSION}" --notes "${NOTE:-Etapa nova}" || echo "release not made"

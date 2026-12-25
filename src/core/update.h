@@ -14,6 +14,7 @@ const char *update_avail(void);             /* the newer version, or NULL */
 int         update_note_count(void);        /* "What's new": the release's first bullet points */
 const char *update_note(int i);
 int         update_state(void);
+const char *update_why(void);               /* why the check failed, in a few words */
 const char *update_msg(void);               /* the install's progress or error ("" = none) */
 unsigned    update_serial(void);            /* changes whenever any of the above does */
 

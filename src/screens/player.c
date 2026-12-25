@@ -1912,6 +1912,41 @@ static void play_av(char *hdr, size_t hc, char *codec, size_t cc, char *chs, siz
       if (*nm) { int ch = ts[i].channels; snprintf(codec, cc, "%s%s", nm, strcasestr(ts[i].name, "atmos") ? " Atmos" : ""); snprintf(chs, sc, "%s", ch >= 8 ? "7.1" : ch >= 6 ? "5.1" : ch == 2 ? "2.0" : ""); } break; } }
   if (!codec[0]) { char au[48]; audio_of(P.sname, au, sizeof au); snprintf(codec, cc, "%s", au); char *sp = strrchr(codec, ' '); if (sp && sp[1] >= '0' && sp[1] <= '9' && sp[2] == '.') { snprintf(chs, sc, "%s", sp + 1); *sp = 0; } }
 }
+/* etapa-128: the quality really playing, as small tags ("4K", "Dolby Vision", "Dolby Atmos" / "DTS-HD MA 5.1"): the size
+   from the picture, HDR from the decoder, else the file's own head, else the stream's name (which may add HDR10+ to a
+   base confirmed), the sound from the track on */
+static struct { unsigned sess; char tag[3][40]; int n; double liveAt, at, readAt; float a, top; } QT;
+static int quality_tags(char out[3][40]) {
+  int n = 0; if (P.isTrailer || live_title()) return 0; const char *r = res_of_video(video_width(), video_height()); if (!*r) return 0; snprintf(out[n++], 40, "%s", r);
+  char nh[32], vh[32] = "", hd0[32], cod[48], chs[8], low[600]; hdr_of(P.sname, nh, sizeof nh); video_hdr(vh, sizeof vh); play_av(hd0, sizeof hd0, cod, sizeof cod, chs, sizeof chs); lower(P.sname, low, sizeof low);
+  int el = 0, dv = mkv ? mkv_dovi(mkv, &el) : -1, tr = mkv ? mkv_transfer(mkv) : -1, plus = strstr(nh, "HDR10+") != NULL; const char *hd = "";
+  if (!strncasecmp(vh, "dolby", 5) || !strncmp(vh, "DV", 2)) hd = "Dolby Vision"; else if (!strcasecmp(vh, "HLG") || tr == 18) hd = "HLG"; else if (!strncasecmp(vh, "HDR10", 5) || tr == 16) hd = plus ? "HDR10+" : "HDR10";
+  else if (dv > 0) hd = "Dolby Vision"; else if (tr <= 0) hd = !strncmp(nh, "DV", 2) ? "Dolby Vision" : nh; /* (another transfer: the file says it is not HDR) */
+  if (*hd) snprintf(out[n++], 40, "%s", hd);
+  int base = strstr(cod, "EAC3") || strstr(cod, "TrueHD"); /* (the sounds that can carry Atmos) */
+  if (base && (strstr(cod, "Atmos") || strstr(low, "atmos"))) snprintf(out[n++], 40, "Dolby Atmos"); else if (cod[0] && chs[0] >= '5') snprintf(out[n++], 40, "%s %s", !strcmp(cod, "EAC3") ? "Dolby Digital+" : !strcmp(cod, "AC3") ? "Dolby Digital" : cod, chs);
+  return n; }
+static void quality_tick(void) {
+  if (QT.sess != P.pg.sess) { memset(&QT, 0, sizeof QT); QT.sess = P.pg.sess; } double now = now_();
+  if (now - QT.readAt > 0.5) { QT.readAt = now; QT.n = P.live && !P.pw.on ? quality_tags(QT.tag) : 0; } /* (another track or source: followed twice a second) */
+  if (!QT.at && QT.n && P.artA.v < 0.02f) { if (!QT.liveAt) QT.liveAt = now; if (now - QT.liveAt > 0.8) QT.at = now; } /* (a moment for the file's head to be read) */
+  float want = QT.at > 0 && now - QT.at < 6.0 && !P.mode && !P.closing ? 1 : 0, st = app_dt() / 0.45f; QT.a += clampf(want - QT.a, -st, st); }
+static void tags_draw(float x, float y, int right) { const int px = 24; const float h = 42; float w[3];
+  for (int i = 0; i < QT.n; i++) { w[i] = text_width(QT.tag[i], px, 700, 0) + 28; if (right) x -= w[i] + (i ? 10 : 0); }
+  for (int i = 0; i < QT.n; i++) { gfx_rrect(x, y, w[i], h, 10, BLACK_A(100)); gfx_ring(x, y, w[i], h, 10, 2, WHITE_A(150)); text_draw(QT.tag[i], x + w[i] / 2, y + (h - text_line_height(px)) / 2, px, 700, WHITE_A(242), 0, 0, ALIGN_CENTER); x += w[i] + 10; } }
+/* the viewer notice as on the phone (the owner's picture): a white bar that grows down, a line for each reason with its level in
+   words, the strongest first; from 6 s the lines go from the last up, then the bar folds */
+static void notice_lines(float x, float y, float t) {
+  static const char *const NAME[PG_CATS] = { "Nudity", "Violence", "Obscene language", "Alcohol and drugs", "Frightening" }, *const LVL[4] = { "", "Mild", "Moderate", "Severe" };
+  static const int ORD[PG_CATS] = { PG_NUDITY, PG_PROFANITY, PG_DRUGS, PG_FRIGHT, PG_VIOLENCE }; const ParGuide *g = &P.pg.g;
+  int cat[PG_CATS], lv[PG_CATS], n = 0; for (int l = PG_SEVERE; l >= PG_MILD; l--) for (int o = 0; o < PG_CATS; o++) for (int i = 0; i < g->n; i++) if (g->cat[i] == ORD[o] && g->lvl[i] == l && n < PG_CATS) { cat[n] = ORD[o]; lv[n++] = l; }
+  if (!n) return; const float row = 57, bw = 8, gap = 29, h = n * row - 9; const int px = 32; float out = t - 6.0f, gr = clampf(t / 0.45f, 0, 1); gr = 1 - (1 - gr) * (1 - gr) * (1 - gr); { float f = clampf((out - n * 0.12f - 0.15f) / 0.35f, 0, 1); gr *= 1 - f * f * (3 - 2 * f); }
+  gfx_rrect(x + 1.5f, y + 1.5f, bw, h * gr, 3, BLACK_A(110)); gfx_rrect(x, y, bw, h * gr, 3, WHITE_A(255));
+  for (int i = 0; i < n; i++) { float k = clampf((t - 0.2f - i * 0.09f) / 0.35f, 0, 1); k = 1 - (1 - k) * (1 - k); k *= 1 - clampf((out - (n - 1 - i) * 0.12f) / 0.18f, 0, 1); if (k <= 0.004f) continue;
+    float rx = x + bw + gap - (1 - k) * 12, ry = y + i * row + (48 - text_line_height(px)) / 2; const char *nm = T(NAME[cat[i]]); char l2[64]; snprintf(l2, sizeof l2, " \xc2\xb7 %s", T(LVL[lv[i]])); float nw = text_width(nm, px, 700, 0);
+    gfx_opacity_push(k); text_draw(nm, rx + 1.5f, ry + 1.5f, px, 700, BLACK_A(150), 0, 0, ALIGN_LEFT); text_draw(l2, rx + nw + 1.5f, ry + 1.5f, px, 500, BLACK_A(150), 0, 0, ALIGN_LEFT); /* (read over a bright picture too) */
+    text_draw(nm, rx, ry, px, 700, WHITE_A(235), 0, 0, ALIGN_LEFT); text_draw(l2, rx + nw, ry, px, 500, WHITE_A(165), 0, 0, ALIGN_LEFT); gfx_opacity_pop(); }
+}
 static void info_update(void) {
   if (P.isTrailer) { P.nchip = 0; return; }
   char key[256]; static char hdr[32], codec[48], chs[8]; static double avAt; double tn = now_(); /* (the decoder tells its HDR and track after the first picture: asked twice a second, not every frame) */
@@ -2002,7 +2037,7 @@ static void css(void) {
   { float rest = SB_H * pos_pct() / 100.0f; mo_to(&P.subB, tr ? SB_H * 0.62f : P.osd ? fmaxf(420, rest) : P.skm ? fmaxf(200, rest) : rest, P.mode == 5 ? .16f : .3f, C_EASE, 0); } /* (the chosen height, never under the controls) */
   mo_to(&P.hvA, P.hvOn ? 1 : 0, .15f, C_EASE, 0); mo_to(&P.ccS, strcmp(P.curSub, "off") ? 0 : 1, .26f, C_OUT, 0);
   mo_to(&P.p2pA, P.isP2p && P.p2pLine[0] && osd ? 1 : 0, .3f, C_EASE, 0);
-  { int on = P.pg.at > 0 && now_() - P.pg.at < 6.0; /* 6 s from when it comes, controls or not, then it fades; once only */
+  { int on = P.pg.at > 0 && now_() - P.pg.at < (P.pg.g.n ? 8.0 : 6.0); /* 6 s from when it comes, controls or not, then it fades; once only */
     mo_to(&P.pgA, on ? 1 : 0, on ? .5f : .55f, C_EASE, 0); mo_to(&P.pgY, on ? 0 : -14, on ? .6f : .55f, C_OUT, 0); }
   if (P.tray.kind > 0) { mo_to(&P.tray.open, 1, .38f, C_TRIN, 0); mo_to(&P.tray.openA, 1, .18f, C_EASE, 0); }
   else { mo_to(&P.tray.open, .12f, .26f, C_TROUT, 0); mo_to(&P.tray.openA, 0, .2f, C_EASE, .04f); }
