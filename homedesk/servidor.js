@@ -4,13 +4,13 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.0.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.1.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
 const CONF = path.join(DIR, 'conf.json');
 let conf = {}; try { conf = JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch {}
-conf.sessoes ||= {}; conf.macs ||= [];
+conf.sessoes ||= {}; conf.macs ||= []; conf.id ||= crypto.randomBytes(12).toString('hex');
 const guarda = () => { fs.writeFileSync(CONF + '.t', JSON.stringify(conf), { mode: 0o600 }); fs.renameSync(CONF + '.t', CONF); };
 const le = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
 const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -140,7 +140,7 @@ async function tudoCerto(diz) {
   diz('Olhando a internet...'); versEm = 0; const l = await leVersoes(true), net1 = versEm > Date.now() - 60000 && l.length > 0;
   p(net1, 'Internet', net1 ? 'O Moto chega no GitHub' : 'O Moto não chegou no GitHub. Confere o Wi-Fi dele.');
   diz('Olhando a TV...'); const t = await leTv(true);
-  p(t.estado === 'ok', 'TV', { ok: t.acesa ? 'Ligada e conectada' : 'Em espera, mas conectada', fora: 'Desligada da rede ou com outro IP', recusou: 'Não autorizou o Moto. Olha a TV e aceita o aviso.', semip: 'O Moto ainda não sabe qual é a TV' }[t.estado], t.estado === 'ok' ? null : 'achar');
+  p(t.estado === 'ok', 'TV', { ok: t.acesa ? 'Ligada e conectada' : 'Em espera, mas conectada', fora: 'Fora da rede. Liga ela ou, em Energia > Modo de espera, marca Cochilar.', recusou: 'Não autorizou o Moto. Olha a TV e aceita o aviso.', semip: 'O Moto ainda não sabe qual é a TV' }[t.estado], t.estado === 'ok' ? null : 'achar');
   if (t.estado === 'ok') { const nova = l[0] && t.lumen === l[0].v, seg = l[0] && le(path.join(PONTE, 'segura')) === l[0].v; p(!!t.lumen && (nova || seg || !l[0]), 'Lumen', t.lumen ? (nova ? `Na mais nova, ${t.lumen}` : `Está na ${t.lumen}${l[0] ? ', a mais nova é ' + l[0].v : ''}${seg ? ' (você escolheu assim)' : ''}`) : 'Não achei o Lumen na TV', t.lumen && (nova || seg || !l[0]) ? null : 'instalar'); }
   const m = await leMoto(); p(m.ponte, 'Ponte', m.ponte ? 'Ligada' : 'Está parada', m.ponte ? null : 'ponte');
   p(m.livre > 2e9, 'Espaço', `${(m.livre / 1e9).toFixed(0)} GB livres`);
@@ -170,9 +170,10 @@ const DA_TV = {
   tecla: async b => { const k = TECLA[b.t]; if (!k) throw 'Tecla desconhecida'; if (!shell || Date.now() - tvEm > 60000) await precisaTv(); manda('input keyevent ' + k); return {}; },
   escreve: async b => { const t = String(b.t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 200); if (!t.trim()) throw 'Escreve alguma coisa'; await precisaTv(); await adb(['shell', `input text '${t.replace(/'/g, `'\\''`).replace(/ /g, '%s')}'`], 15000); return {}; },
   energia: async b => {
-    if (!b.liga) { if (!await dormeTv()) throw 'A TV já não responde. Deve estar desligada.'; conf.timer = 0; guarda(); anota('TV desligada'); return { msg: 'TV desligada' }; }
+    if (b.liga === 'troca') { const t = await leTv(true); b.liga = !(t.estado === 'ok' && t.acesa); }
+    if (!b.liga) { if (!await dormeTv()) throw 'A TV já não responde. Deve estar desligada.'; conf.timer = 0; guarda(); anota('TV desligada'); return { msg: 'TV desligada', acesa: false }; }
     let e = await tvConecta(); if (e !== 'ok') { if (!conf.macs.length) throw 'A TV sumiu da rede. Liga no controle uma vez.'; for (let i = 0; i < 6 && e !== 'ok'; i++) { acordaPelaRede(); await espera(2000); e = await tvConecta(); } }
-    if (e !== 'ok') throw 'Não consegui acordar a TV pela rede. Liga no controle.'; await adb(['shell', 'input keyevent 224'], 8000); tvEm = 0; anota('TV ligada'); return { msg: 'TV ligada' };
+    if (e !== 'ok') throw 'Não consegui acordar a TV pela rede. Liga no controle.'; await adb(['shell', 'input keyevent 224'], 8000); tvEm = 0; anota('TV ligada'); return { msg: 'TV ligada', acesa: true };
   },
   timer: async b => { const m = +b.min; if (!(m >= 0 && m <= 600)) throw 'Tempo inválido'; conf.timer = m ? Date.now() + m * 60000 : 0; guarda(); return { msg: m ? `A TV desliga em ${m} min` : 'Timer desligado' }; },
   apps: async () => { await precisaTv(); const { so } = await adb(['shell', 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER'], 12000); const ids = [...new Set([...String(so).matchAll(/^\s*([\w.]+)\/[\w.$]+\s*$/gm)].map(m => m[1]))]; conf.apps = ids.map(id => ({ id, nome: nome(id) })).sort((a, b) => (b.id === APP) - (a.id === APP) || (!!NOMES[b.id]) - (!!NOMES[a.id]) || a.nome.localeCompare(b.nome)); guarda(); return { apps: conf.apps }; },
@@ -208,6 +209,7 @@ const srv = http.createServer(async (q, r) => {
     r.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     const ip = q.socket.remoteAddress || '', host = (q.headers.host || '').replace(/:\d+$/, ''), url = (q.url || '/').split('?')[0];
     if (!daqui(ip) || !(host === 'localhost' || (net.isIP(host) && daqui(host)))) return manda2(403, { erro: 'Só funciona no Wi-Fi de casa' });
+    if (url === '/api/oi') return manda2(200, { app: 'homedesk', id: conf.id, versao: VERSAO }); // o app usa para achar o Moto na rede
     if (q.method === 'GET' && ARQ[url]) { const [f, t] = ARQ[url]; const d = fs.readFileSync(path.join(AQUI, f)); r.writeHead(200, { 'content-type': t, 'cache-control': 'no-cache' }); return r.end(d); }
     if (!url.startsWith('/api/')) return manda2(404, { erro: 'Não existe' });
     if (q.headers['x-homedesk'] !== '1') return manda2(403, { erro: 'Pedido recusado' }); // outro site nao consegue mandar este cabecalho
@@ -220,6 +222,7 @@ const srv = http.createServer(async (q, r) => {
     }
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
     if (url === '/api/estado') return manda2(200, await estado(papel));
+    if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
     if (url === '/api/tela') { await precisaTv(); const p = await adb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 1000 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'A TV não mandou a imagem'; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
     if (q.method !== 'POST') return manda2(405, { erro: 'Use POST' });
     const b = await corpo(q);
@@ -231,4 +234,5 @@ const srv = http.createServer(async (q, r) => {
 });
 if (!conf.dono) { console.log('Falta criar a senha: node servidor.js senha'); process.exit(3); }
 srv.on('error', e => { console.log('Nao consegui ligar: ' + e.message); process.exit(4); });
+guarda();
 srv.listen(PORTA, '0.0.0.0', () => { fs.writeFileSync(path.join(DIR, 'pid'), String(process.pid)); console.log(`${new Date().toLocaleString('pt-BR')} HomeDesk ${VERSAO} ligado na porta ${PORTA}`); });
