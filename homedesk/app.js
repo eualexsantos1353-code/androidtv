@@ -15,7 +15,7 @@ const Painel = (() => {
 .pq .ct.pe{flex-wrap:wrap;padding:4ch 2cw;gap:2.5cw}.pq .ct.pe .bt{flex:1 0 21%;height:42%;font-size:min(13ch,6cw)}.pq .ct.pe .pi{width:min(22ch,8cw);height:min(22ch,8cw)}.pq .ct.pe u{display:none}.pq .ct u{text-decoration:none}
 .pq .vivo{color:#ff6f59}.pq .vivo::before{content:"";display:inline-block;width:.55em;height:.55em;border-radius:50%;background:currentColor;margin-right:.35em;animation:ppi 1.6s infinite}@keyframes ppi{50%{opacity:.25}}
 .pq .pb{height:max(3ch,4px);border-radius:9px;background:#ffffff40;overflow:hidden;flex:1}.pq .pb i{display:block;height:100%;background:#ff8362}
-.pq .es{display:block;object-fit:contain;flex:none}
+.pq .es{display:block;object-fit:contain;flex:none}.pq img.es{background:#fff;border-radius:50%;padding:1.6cm}
 .pq .mr{position:absolute;border:3px solid #ff8362;border-radius:50%;box-shadow:0 0 0 2px #000;transform:translate(-50%,-50%);z-index:6}
 .pq.ed .w>div{outline:2px dashed #ffffff55;outline-offset:-2px}.pq.ed .w.sel>div{outline:4px solid #ff8362}.pq .w.mv{z-index:5;opacity:.85}
 .pq .an{position:absolute;inset:0;z-index:9;overflow:hidden;pointer-events:none}
