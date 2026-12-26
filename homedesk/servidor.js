@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.1.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.2.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -163,6 +163,39 @@ const terminal = cmd => new Promise(r => {
   s.on('error', e => { o += e.message; acaba(''); }); s.on('close', () => acaba('')); s.on('exit', () => setTimeout(() => acaba(''), 400));
 });
 
+// ---------- painel de cabeceira ----------
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null };
+const pcfg = () => ({ ...PADRAO, ...(conf.painel || {}) });
+let visto = { em: 0, w: 873, h: 393 }, mira = 0, sair = 0;
+let tempo = null, tempoEm = 0, tempoIndo = false;
+async function buscaTempo() { // Open-Meteo, sem chave
+  const l = conf.lugar; if (!l || tempoIndo || Date.now() - tempoEm < (tempo ? 3600e3 : 300e3)) return; tempoIndo = true; tempoEm = Date.now();
+  try { const j = await (await fetch(`${process.env.HD_METEO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2`, { signal: AbortSignal.timeout(12000) })).json(), d = j.daily;
+    tempo = { agora: Math.round(j.current.temperature_2m), cod: j.current.weather_code, dias: [0, 1].map(i => ({ max: Math.round(d.temperature_2m_max[i]), min: Math.round(d.temperature_2m_min[i]), chuva: d.precipitation_probability_max[i], cod: d.weather_code[i] })) };
+  } catch {} tempoIndo = false;
+}
+async function achaCidade(nome) {
+  const j = await (await fetch(`${process.env.HD_GEO || 'https://geocoding-api.open-meteo.com'}/v1/search?name=${encodeURIComponent(nome)}&count=1&language=pt&countryCode=BR`, { signal: AbortSignal.timeout(12000) }).catch(() => { throw 'Não consegui procurar a cidade agora'; })).json(), x = j.results?.[0];
+  if (!x) throw 'Não achei essa cidade'; conf.lugar = { lat: x.latitude, lon: x.longitude }; tempo = null; tempoEm = 0; return x.admin1 ? `${x.name}, ${x.admin1}` : x.name;
+}
+async function mudaPainel(b) {
+  const c = pcfg(), m = b.muda || {};
+  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque']) if (typeof m[k] === 'boolean') c[k] = m[k];
+  if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito;
+  for (const k of ['apaga', 'acende']) if (/^([01]\d|2[0-3]):[0-5]\d$/.test(m[k] || '')) c[k] = m[k];
+  if (+m.brilho >= 1 && +m.brilho <= 100) c.brilho = Math.round(+m.brilho);
+  if (typeof m.vira === 'boolean' && m.vira !== c.vira) { c.vira = m.vira; if (c.ponto) c.ponto = { ...c.ponto, x: 1 - c.ponto.x, y: 1 - c.ponto.y }; }
+  if (m.ponto === null) c.ponto = null; else if (m.ponto) { const n = v => Math.min(1, Math.max(0, +v || 0)); c.ponto = { x: n(m.ponto.x), y: n(m.ponto.y), r: Math.min(.3, Math.max(.01, +m.ponto.r || .05)) }; mira = Date.now() + 20000; }
+  if (typeof m.cidade === 'string') { const t = m.cidade.trim().slice(0, 60); if (t) c.cidade = await achaCidade(t); else { c.cidade = ''; conf.lugar = null; tempo = null; } }
+  conf.painel = c; guarda(); return { painel: painelInfo() };
+}
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, w: visto.w, h: visto.h, tempo });
+async function painelDados(papel) {
+  const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
+  const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
+  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, agora: Date.now() };
+}
+
 // ---------- acoes ----------
 const TECLA = { cima: 19, baixo: 20, esquerda: 21, direita: 22, ok: 23, voltar: 4, inicio: 3, menu: 82, mais: 24, menos: 25, mudo: 164, toca: 85, recua: 89, avanca: 90, proximo: 87, anterior: 88 };
 const precisaTv = async () => { const e = await tvConecta(); if (e !== 'ok') throw e === 'recusou' ? 'A TV não autorizou o Moto. Olha a TV e aceita o aviso.' : 'A TV não respondeu. Ela pode estar desligada.'; };
@@ -180,6 +213,8 @@ const DA_TV = {
   abre: async b => { const a = (conf.apps || []).find(x => x.id === b.id); if (!a) throw 'Não achei esse app na TV'; await precisaTv(); await adb(['shell', `input keyevent 224; monkey -p ${a.id} -c android.intent.category.LEANBACK_LAUNCHER 1`], 15000); tvEm = 0; return { msg: `Abrindo ${a.nome}` }; },
 };
 const DO_DONO = {
+  painel: mudaPainel,
+  fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
   versao: async b => tarefa('Preparando...', d => trocaVersao(String(b.v), d)),
@@ -192,7 +227,7 @@ async function estado(papel) {
   const t = await leTv(), base = { papel, tv: t, timer: conf.timer || 0, apps: conf.apps || [], agora: Date.now() };
   if (papel !== 'dono') return base;
   const l = await leVersoes(), nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~') };
+  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~'), painel: painelInfo() };
 }
 
 // ---------- porta de entrada ----------
@@ -223,6 +258,7 @@ const srv = http.createServer(async (q, r) => {
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
+    if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})$/); if (z) visto = { em: Date.now(), w: +z[1], h: +z[2] }; return manda2(200, await painelDados(papel)); }
     if (url === '/api/tela') { await precisaTv(); const p = await adb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 1000 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'A TV não mandou a imagem'; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
     if (q.method !== 'POST') return manda2(405, { erro: 'Use POST' });
     const b = await corpo(q);

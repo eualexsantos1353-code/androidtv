@@ -1,5 +1,74 @@
 'use strict';
-{
+// ---------- Painel de cabeceira: o mesmo desenho no Moto e na previa do celular ----------
+const Painel = (() => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), two = n => String(n).padStart(2, '0');
+  const css = `.pq{position:relative;overflow:hidden;background:#000;color:#fff;font-family:Onest,system-ui,sans-serif;line-height:1.25}.pq .fd{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.55}.pq .bl{position:absolute;left:0;top:0;width:max-content}.pq .rl{font-size:7em;line-height:.86;font-weight:700;letter-spacing:-.045em;font-variant-numeric:tabular-nums;width:max-content}.pq .so .rl{font-size:11em}.pq .dt{font-size:1.25em;margin-top:.7em;color:#b9cbc6;width:max-content}.pq .cs{display:flex;flex-direction:column;gap:.55em;width:15em}.pq .kt{background:#13292a;border-radius:1em;padding:.75em 1em;color:#b9cbc6}.pq .kt b{display:block;color:#fff;font-size:1.15em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pq .kt.al{background:#ff8362;color:#3d170c}.pq .kt.al b{color:#2a0f07}.pq .mr{position:absolute;border:3px solid #ff8362;border-radius:50%;box-shadow:0 0 0 2px #000;translate:-50% -50%}`;
+  const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+  const TEMPO = c => c === 0 ? 'Céu limpo' : c <= 2 ? 'Sol e nuvens' : c === 3 ? 'Nublado' : c <= 48 ? 'Neblina' : c <= 57 ? 'Garoa' : c <= 67 ? 'Chuva' : c <= 77 ? 'Neve' : c <= 82 ? 'Pancadas de chuva' : 'Tempestade';
+  const apagado = (c, d = new Date()) => { if (!c.noite || c.apaga === c.acende) return false; const h = two(d.getHours()) + ':' + two(d.getMinutes()); return c.apaga < c.acende ? h >= c.apaga && h < c.acende : h >= c.apaga || h < c.acende; };
+  function cartoes(d) {
+    const c = d.cfg, o = [], tarde = new Date().getHours() >= 18;
+    if (c.avisos) { if (d.bat && d.bat.t >= 45) o.push(['al', 'Moto quente', `${d.bat.t} °C. Tira da tomada`]); else if (d.bat && d.bat.p <= 20 && !d.bat.carga) o.push(['al', 'Bateria baixa', `${d.bat.p}%. Põe na tomada`]); if (d.ponte === false) o.push(['al', 'Ponte da TV parada', 'Abre o HomeDesk no celular']); if (d.job) o.push(['', 'Trabalhando', d.job]); else if (d.nova) o.push(['al', `Lumen ${d.nova}`, 'Pronto pra instalar']); }
+    if (d.timer) o.push(['', 'TV desliga em', `${Math.max(1, Math.ceil((d.timer - d.agora) / 60000))} min`]);
+    if (c.toca && c.jeito !== 2) o.push(d.tv.acesa ? ['', d.tv.toca?.titulo || d.tv.app || 'TV ligada', d.tv.toca ? [d.tv.toca.sub, d.tv.toca.app].filter(Boolean).join(' · ') : 'Na TV agora'] : ['', 'TV desligada', 'Tudo quieto na sala']);
+    if (c.clima && d.tempo) { const x = d.tempo.dias[tarde ? 1 : 0]; o.push(['', `${tarde ? 'Amanhã' : 'Hoje'}, ${x.min}° a ${x.max}°`, TEMPO(x.cod) + (x.chuva >= 30 ? `, ${x.chuva}% de chuva` : '')]); }
+    return o.slice(0, 3);
+  }
+  // Desenha em w x h. Relogio e avisos se movem separados ate nenhum texto encostar no ponto preto.
+  function monta(el, d, w, h, img) {
+    const c = d.cfg, n = new Date(), hora = two(n.getHours()) + ':' + two(n.getMinutes()), dia = n.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', '');
+    const ks = c.jeito === 1 ? [] : cartoes(d), extra = c.clima && d.tempo ? `${d.tempo.agora}°` : '', tv = c.jeito === 2 && d.tv.acesa;
+    const rel = `<div class="rl n" data-h>${hora}</div>${c.jeito === 1 ? '' : `<div class="dt n">${esc([dia, extra].filter(Boolean).join(' · '))}</div>${tv ? `<div class="dt n" style="color:#fff;font-weight:700">${esc((d.tv.toca?.titulo || d.tv.app || '').slice(0, 34))}</div>` : ''}`}`;
+    const p = c.ponto, passo = Math.floor(Date.now() / 60000) % 8, chave = JSON.stringify([rel.replace(hora, ''), ks, w, h, p, d.mira, tv && img, c.jeito, passo]);
+    el.classList.add('pq'); el.style.width = w + 'px'; el.style.height = h + 'px';
+    if (el._k === chave) { const x = el.querySelector('[data-h]'); if (x && x.textContent !== hora) x.textContent = hora; return; }
+    el._k = chave; el.innerHTML = `${tv && img ? `<div class="fd" style="background-image:url('${img}')"></div>` : ''}<div class="bl ${c.jeito === 1 ? 'so' : ''}">${rel}</div><div class="bl cs">${ks.map(k => `<div class="kt n ${k[0]}"><b>${esc(k[1])}</b>${esc(k[2])}</div>`).join('')}</div>${d.mira && p ? `<div class="mr" style="left:${p.x * w}px;top:${p.y * h}px;width:${p.r * 2 * h}px;height:${p.r * 2 * h}px"></div>` : ''}`;
+    const [a, b] = el.querySelectorAll('.bl'), bd = h * .05, anda = [[0, 0], [3, 2], [5, -1], [2, -4], [-2, -3], [-5, 0], [-3, 4], [1, 5]][passo], R = p ? p.r * h + h * .02 + 5 : 0, kt = [...b.children];
+    const livre = (rs, x, y) => !p || rs.every(([l, t, e, f]) => { const px = p.x * w - x, py = p.y * h - y, dx = px - Math.max(l, Math.min(e, px)), dy = py - Math.max(t, Math.min(f, py)); return dx * dx + dy * dy > R * R; });
+    const mede = q => [...q.querySelectorAll('.n')].filter(z => z.offsetHeight).map(z => [z.offsetLeft, z.offsetTop, z.offsetLeft + z.offsetWidth, z.offsetTop + z.offsetHeight]);
+    const tenta = (z, qt) => {
+      a.style.fontSize = b.style.fontSize = h * .058 * z + 'px'; kt.forEach((q, i) => { q.style.display = i < qt ? '' : 'none'; }); b.style.display = qt ? '' : 'none';
+      const aw = a.offsetWidth, ah = a.offsetHeight, bw = qt ? b.offsetWidth : 0, bh = qt ? b.offsetHeight : 0, vao = qt ? h * .09 * z : 0, sx = w - 2 * bd - aw - bw - vao; if (sx < 0 || Math.max(ah, bh) > h - 2 * bd) return null;
+      const ra = mede(a), rb = qt ? mede(b) : []; let melhor = null;
+      for (const es of qt ? [false, true] : [false]) { // relogio a esquerda ou a direita
+        const pos = (lado, bwid, bhei, rs) => { const o = [], x0 = lado ? w - bd - bwid - sx : bd, ix = x0 + sx / 2, iy = (h - bhei) / 2, sy = h - 2 * bd - bhei; for (let i = 0; i <= 8; i++) for (let j = 0; j <= 16; j++) { const x = x0 + sx * i / 8, y = bd + sy * j / 16; if (livre(rs, x, y)) o.push([x, y, Math.hypot(x - ix, y - iy)]); } if (livre(rs, ix, iy)) o.push([ix, iy, 0]); return o.sort((m, q) => m[2] - q[2]); };
+        const pa = pos(es, aw, ah, ra); if (!qt) { if (pa[0]) return { z, qt, a: pa[0], b: null }; continue; }
+        const pb = pos(!es, bw, bh, rb);
+        for (const m of pa.slice(0, 60)) { const q = pb.find(k => es ? k[0] + bw + vao <= m[0] + 1 : m[0] + aw + vao <= k[0] + 1); if (q) { const custo = m[2] + q[2] + (es ? h * .06 : 0); if (!melhor || custo < melhor.custo) melhor = { z, qt, a: m, b: q, custo }; } }
+      }
+      return melhor;
+    };
+    const N = ks.length, plano = []; for (const z of [1, .92, .84, .76]) for (let q = N; q >= Math.min(N, 1); q--) plano.push([z, q]); for (const z of [.66, .56, .46]) plano.push([z, Math.min(N, 1)]);
+    let f = null; for (const [z, q] of plano) if ((f = tenta(z, q))) break;
+    if (!f) { tenta(.5, 0); f = { a: [bd, bd], b: null }; el.dataset.livre = '0'; } else el.dataset.livre = '1';
+    a.style.transform = `translate(${f.a[0] + anda[0]}px,${f.a[1] + anda[1]}px)`; if (f.b) b.style.transform = `translate(${f.b[0] + anda[0]}px,${f.b[1] + anda[1]}px)`;
+  }
+  return { monta, apagado };
+})();
+
+if (document.body.id === 'painel') { // no Moto
+  const HD = window.HD, volta = new Map(), tela = document.getElementById('p'), menu = document.getElementById('menu'); let n = 0, d = null, img = '', imgEm = 0, falhou = 0, espia = 0, aberto = 0; const comecou = Date.now();
+  window.HDvolta = (i, c, t) => { volta.get(i)?.({ c, t }); volta.delete(i); };
+  const pede = (m, u, b) => new Promise(ok => { volta.set(++n, ok); HD.pede(n, m, u, b ? JSON.stringify(b) : null, 20000); });
+  function pinta() {
+    if (!d) return; const c = d.cfg, preto = Painel.apagado(c) && Date.now() > espia && !d.mira && !aberto; document.body.classList.toggle('preto', preto); HD.brilho(preto ? 0 : d.mira ? .6 : Painel.apagado(c) ? .02 : c.brilho / 100); HD.vira(!!c.vira);
+    HD.acorda(!(d.bat && d.bat.p <= 15 && !d.bat.carga)); if (!preto) Painel.monta(tela, d, innerWidth, innerHeight, img);
+  }
+  async function busca() {
+    const r = await pede('GET', `painel?t=${innerWidth}x${innerHeight}`); let j = null; try { j = JSON.parse(r.t); } catch {}
+    if (r.c === 200 && j) { d = j; falhou = 0; if (j.sair > j.agora - 30000 && Date.now() - comecou > 30000) { HD.painel(false); return; } if (d.cfg.jeito === 2 && d.tv.acesa && Date.now() - imgEm > 30000) { imgEm = Date.now(); const x = new Image(); x.onload = () => { img = x.src; pinta(); }; x.src = 'https://homedesk.app/tela?' + Date.now(); } }
+    else if (r.c === 401) { HD.painel(false); return; } else if (++falhou === 3 && d) d = { ...d, tv: { acesa: false }, ponte: undefined, nova: '', job: 'Sem falar com o servidor do Moto' };
+    if (!d) { document.getElementById('msg').textContent = falhou > 2 ? 'O servidor do Moto não respondeu. Abre o Termux uma vez.' : ''; } else document.getElementById('msg').textContent = '';
+    pinta(); setTimeout(busca, d?.mira ? 600 : 5000);
+  }
+  // Tela quebrada toca sozinha: o toque so vale se ele liberar, e fora do ponto preto.
+  let seg = 0; const fora = e => { const p = d?.cfg.ponto; return !p || Math.hypot(e.clientX - p.x * innerWidth, e.clientY - p.y * innerHeight) > p.r * innerHeight * 1.5; };
+  const fecha = () => { aberto = 0; menu.hidden = true; pinta(); };
+  document.addEventListener('pointerdown', e => { if (!d?.cfg.toque || !fora(e) || aberto) return; espia = Date.now() + 15000; pinta(); clearTimeout(seg); seg = setTimeout(() => { aberto = 1; menu.innerHTML = `<button data-a="energia">${d.tv.acesa ? 'Desligar a TV' : 'Ligar a TV'}</button><button data-a="timer">TV em 30 min</button><button data-a="boanoite">Boa noite</button><button data-a="sair">Sair do painel</button><button data-a="x">Fechar</button>`; menu.hidden = false; clearTimeout(window._f); window._f = setTimeout(fecha, 15000); }, 900); });
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => clearTimeout(seg));
+  menu.addEventListener('click', async e => { const a = e.target.dataset.a; if (!a) return; fecha(); if (a === 'x') return; if (a === 'sair') return HD.painel(false); await pede('POST', 'acao', { a, ...(a === 'energia' && { liga: 'troca' }), ...(a === 'timer' && { min: 30 }) }); });
+  addEventListener('resize', pinta); setInterval(pinta, 1000); busca();
+} else {
 const $ = q => document.querySelector(q), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const P = { casa: 'M3 11l9-7 9 7v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 21v-6h6v6', tv: 'M3 5h18v12H3z M8 21h8', fone: 'M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z M11 18.5h2', pw: 'M12 3v9 M6.5 7a8 8 0 1 0 11 0', moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z', play: 'M7 4l13 8-13 8z', up: 'M6 15l6-6 6 6', dn: 'M6 9l6 6 6-6', lf: 'M15 6l-6 6 6 6', rt: 'M9 6l6 6-6 6', back: 'M9 14l-5-5 5-5 M4 9h10a6 6 0 0 1 0 12h-3', send: 'M5 12h14 M13 6l6 6-6 6', cam: 'M4 8h3l2-3h6l2 3h3v11H4z M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', ok: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12 M18 6L6 18', bat: 'M3 8h15v8H3z M21 11v2', b10: 'M11 6l-7 6 7 6z M20 6l-7 6 7 6z', f10: 'M13 6l7 6-7 6z M4 6l7 6-7 6z', shd: 'M12 3l8 3v6c0 5-3.5 7.6-8 9-4.5-1.4-8-4-8-9V6z', mudo: 'M4 9h4l5-4v14l-5-4H4z M17 9l4 6 M21 9l-4 6', out: 'M14 4h6v16h-6 M10 8l-4 4 4 4 M6 12h9', wifi: 'M3 9a14 14 0 0 1 18 0 M6.5 12.8a9 9 0 0 1 11 0 M12 18h.01', log: 'M5 4h14v16H5z M9 9h6 M9 13h6' };
 const I = (n, s) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"${s ? ` style="width:${s}px;height:${s}px"` : ''}><path d="${P[n]}"${/^(play|b10|f10)$/.test(n) ? ' fill="currentColor"' : ''}/></svg>`;
@@ -11,6 +80,7 @@ let E = null, aba = 'casa', seg = 'Geral', img = '', imgEm = 0, imgIndo = false,
 const NAT = window.HD, volta = new Map(); let nv = 0, info = NAT ? JSON.parse(NAT.info()) : {}, nova = null, baixa = '';
 window.HDvolta = (n, c, t) => { volta.get(n)?.({ c, t }); volta.delete(n); };
 window.HDinfo = () => { info = JSON.parse(NAT.info()); desenha(); };
+let pz = null, pt = 0, puxa = false;
 window.HDaviso = t => toast(t, 1);
 let tt; const toast = (x, ruim) => { const t = $('#t'); t.textContent = x; t.className = 'v'; clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, ruim ? 5000 : 2600); };
 async function api(u, b, ms = 25000) {
@@ -45,7 +115,7 @@ const exame = x => `<h2>${x.r.every(y => y.ok) ? 'Tudo certo' : 'Precisa de aten
 
 const V = {
 casa: () => `<header class="top">${logo(30)}<b class="g" style="font-size:20px;letter-spacing:-.02em">HomeDesk</b><span class="r m" style="gap:7px"><i class="d ${caiu ? 'off' : ''}"></i>${caiu ? 'Moto sumiu' : 'Moto em casa'}</span></header>${cena()}
-<div class="q"><button data-a="energia"><span class="ic ${acesa() ? 'on' : ''}">${I('pw')}</span>${acesa() ? 'Desligar TV' : 'Ligar TV'}</button><button data-a="dormir"><span class="ic ${E.timer ? 'on' : ''}">${I('moon')}</span>${E.timer ? `Desliga em ${faltam()} min` : 'Timer'}</button><button data-a="boanoite"><span class="ic">${I('casa')}</span>Boa noite</button><button data-a="exame"><span class="ic">${I('shd')}</span>Tudo certo?</button></div>${jobCard()}${cartaoNovo()}
+<div class="q"><button data-a="energia"><span class="ic ${acesa() ? 'on' : ''}">${I('pw')}</span>${acesa() ? 'Desligar TV' : 'Ligar TV'}</button><button data-a="dormir"><span class="ic ${E.timer ? 'on' : ''}">${I('moon')}</span>${E.timer ? `Desliga em ${faltam()} min` : 'Timer'}</button><button data-a="boanoite"><span class="ic">${I('casa')}</span>Boa noite</button><button data-a="exame"><span class="ic">${I('shd')}</span>Tudo certo?</button></div>${jobCard()}${souMoto() && !velho() ? `<section><div class="c"><h2>Este é o Moto</h2><p class="m" style="margin:4px 0 14px">Ele pode ficar deitado na cabeceira com relógio e avisos. Você ajusta tudo pelo seu celular.</p>${info.sobrepor ? '' : '<button class="b w" style="margin-bottom:10px" data-a="sobrepor">Deixar abrir sozinho ao ligar</button>'}<button class="b p w" data-a="virapainel">Virar painel</button></div></section>` : ''}${cartaoNovo()}
 ${velho() ? '<section><div class="c"><b>Falta atualizar o Moto</b><p class="m" style="margin:4px 0 12px">O aplicativo precisa da versão nova dele. Leva uns segundos.</p><button class="b p w" data-a="melhorar">Atualizar o Moto</button></div></section>' : ''}
 ${E.nova ? `<section><div class="c" style="background:var(--ink);color:#10201f"><h2>Lumen ${esc(E.nova)} está pronto</h2><p style="margin:5px 0 14px;color:#3d5450;font-size:15px">${E.adiou ? 'Vai entrar sozinho quando você sair do Lumen.' : E.tv.app?.nome === 'Lumen' && acesa() ? 'O Lumen está aberto. Se instalar já, ele fecha.' : 'Pode instalar agora, o Lumen não está em uso.'}</p><div class="r">${E.adiou ? '' : `<button class="b g" style="background:#dbe3da" data-a="depois:${esc(E.nova)}">Depois</button>`}<button class="b p g" data-a="versao:${esc(E.nova)}">Instalar já</button></div></div></section>` : ''}
 <section><h2>O que rolou</h2><div style="padding-top:4px">${E.reg.length ? E.reg.map(l => `<div class="li"><span class="g">${esc(l.t)}</span><small>${quando(l.em)}</small></div>`).join('') : '<p class="m" style="padding-top:8px">Nada ainda. O que você fizer por aqui aparece nesta lista.</p>'}</div></section>`,
@@ -59,15 +129,23 @@ tv: () => { const t = E.tv, m = t.toca, o = acesa(); return `<header class="top 
 <section><h2>Desligar sozinha</h2><div class="h">${[0, 15, 30, 60, 90, 120].map(n => `<button class="chip" aria-pressed="${n ? false : !E.timer}" data-a="timer:${n}">${n ? n + ' min' : E.timer ? 'Cancelar' : 'Nunca'}</button>`).join('')}</div>${E.timer ? `<p class="m" style="padding-top:10px">Desliga em ${faltam()} min.</p>` : ''}</section>
 <section><h2>Abrir na TV</h2>${E.apps.length ? `<div class="h" style="flex-wrap:wrap;overflow:visible">${E.apps.slice(0, 24).map(a => `<button class="chip" data-a="abre:${esc(a.id)}">${esc(a.nome)}</button>`).join('')}</div>` : ''}<button class="b" style="margin-top:12px" data-a="apps">${E.apps.length ? 'Atualizar lista' : 'Buscar os apps da TV'}</button></section>
 ${E.papel === 'dono' ? `<section><h2>Versão do Lumen</h2><p class="m">Se uma vier com defeito, dá pra tentar voltar. Se a TV não deixar, nada é apagado.</p>${E.versoes.map((v, i) => `<div class="li"><span class="g"><b>${esc(v.v)}</b><br><small>${dia(v.data)} · ${v.mb} MB${i ? '' : ' · a mais nova'}</small></span>${t.lumen === v.v ? `<span class="r" style="gap:6px;color:var(--ok);font-weight:600">${I('ok')}Na TV</span>` : `<button class="b" data-a="versao:${esc(v.v)}">${i ? 'Usar essa' : 'Instalar'}</button>`}</div>`).join('') || '<p class="m" style="padding-top:8px">O GitHub não respondeu agora.</p>'}</section>` : cartaoNovo() + ajustes()}`; },
-moto: () => `<header class="top sb"><h1>Moto</h1><button class="ic" data-a="sair" aria-label="Sair">${I('out')}</button></header><div class="seg" style="margin:0 16px">${['Geral', 'Terminal'].map(x => `<button aria-pressed="${seg === x}" data-a="seg:${x}">${x}</button>`).join('')}</div>${M[seg]()}`
+moto: () => `<header class="top sb"><h1>Moto</h1><button class="ic" data-a="sair" aria-label="Sair">${I('out')}</button></header><div class="seg" style="margin:0 16px">${['Geral', 'Painel', 'Terminal'].map(x => `<button aria-pressed="${seg === x}" data-a="seg:${x}">${x}</button>`).join('')}</div>${M[seg]()}`
 };
 const M = {
 Geral: () => { const m = E.moto, b = m.bat; return `<section class="st"><div class="c"><small>Bateria</small><b>${b ? b.p + '%' : '?'}</b><small>${b ? (b.carga ? 'Carregando' : 'Fora da tomada') : 'Falta o Termux:API'}</small></div><div class="c"><small>Temperatura</small><b>${b ? String(b.t).replace('.', ',') + ' °C' : '?'}</b><small>${b ? (b.t >= 45 ? 'Quente, tira da tomada' : b.t >= 40 ? 'Morno' : 'Tá tranquilo') : 'Falta o Termux:API'}</small></div><div class="c"><small>Espaço livre</small><b>${gb(m.livre)} GB</b><small>de ${gb(m.total)} GB</small></div><div class="c"><small>Ligado há</small><b>${dura(m.ligado)}</b><small>Sem reiniciar</small></div></section>${jobCard()}
 <section><h2>Ponte da TV</h2><div class="c" style="margin-top:12px"><div class="r"><i class="d ${m.ponte ? '' : 'off'}"></i><b class="g">${m.ponte ? 'Ligada' : 'Parada'}</b><button class="b" data-a="ponte">${m.ponte ? 'Reiniciar' : 'Ligar'}</button></div><pre style="margin-top:14px;color:var(--mut)">${esc(E.ponteLog.slice(-6).join('\n') || 'Sem registro ainda')}</pre></div></section>
 <section><h2>HomeDesk</h2><p class="m">Versão ${esc(m.versao)}. Atualizar não mexe na sua senha.</p><div class="r" style="margin-top:12px"><button class="b g" data-a="melhorar">Atualizar</button><button class="b g" data-a="achar">Procurar a TV</button></div></section>${ajustes()}`; },
+Painel: () => { const p = E.painel; if (!p) return '<section><p class="m">Atualize o Moto na aba Geral para usar o painel.</p></section>'; const c = p.cfg, l = (k, t, d) => `<div class="li"><span class="g"><b>${t}</b>${d ? `<br><small>${d}</small>` : ''}</span><button class="sw" role="switch" aria-checked="${!!c[k]}" aria-label="${t}" data-a="pn:${k}"></button></div>`;
+  return `<section><div class="r" style="margin-bottom:12px"><i class="d ${p.ligado ? '' : 'off'}"></i><b class="g">${p.ligado ? 'Ligado no Moto' : 'Desligado'}</b>${p.ligado ? '<button class="b" data-a="fechapainel">Fechar</button>' : ''}</div><div id="pv" style="aspect-ratio:${p.w}/${p.h}"><div id="pw"></div><div id="pp" ${c.ponto ? '' : 'hidden'}></div></div>
+${p.ligado ? '' : '<div class="c" style="margin-top:14px"><b>Para ligar</b><p class="m" style="margin-top:4px">No Moto, abra github.com/eualexsantos1353-code/homedesk/releases, instale o mesmo aplicativo, entre com a sua senha e toque em Virar painel.</p></div>'}</section>
+<section><h2>Ponto preto</h2><p class="m">${c.ponto ? 'Arraste o círculo aí em cima até ele cobrir o ponto na tela do Moto. O círculo aparece lá também.' : 'Marque onde ele fica, e o relógio desvia.'}</p>${c.ponto ? `<label class="m" style="display:block;margin-top:12px">Tamanho<input type="range" id="pr" min="1" max="30" value="${Math.round(c.ponto.r * 100)}"></label><button class="b" data-a="semponto">Tirar a marca</button>` : '<button class="b p" style="margin-top:12px" data-a="ponto">Marcar o ponto</button>'}</section>
+<section><h2>Jeito</h2><div class="h">${['Relógio e avisos', 'Só o relógio', 'O que tá na TV'].map((x, i) => `<button class="chip" aria-pressed="${c.jeito === i}" data-a="jeito:${i}">${x}</button>`).join('')}</div></section>
+<section><h2>Mostrar</h2>${l('toca', 'O que está na TV')}${l('avisos', 'Avisos', 'Lumen novo, bateria e ponte')}${l('clima', 'Clima', c.cidade ? esc(c.cidade) : 'Falta dizer a cidade')}<form class="nx" id="fc" style="margin:6px 0 0"><input id="qc" aria-label="Cidade" placeholder="${c.cidade ? 'Trocar a cidade' : 'Sua cidade'}" autocomplete="off" maxlength="60"><button class="ic" style="background:var(--ac);color:var(--on)" aria-label="Salvar cidade">${I('ok')}</button></form></section>
+<section><h2>Tela</h2>${l('noite', 'Apagar à noite', 'Fica toda preta nesse horário')}${c.noite ? `<div class="r" style="padding-bottom:12px"><label class="g m">Apaga<input class="f" type="time" id="h1" data-k="apaga" value="${c.apaga}"></label><label class="g m">Acende<input class="f" type="time" id="h2" data-k="acende" value="${c.acende}"></label></div>` : ''}<label class="m" style="display:block;padding-top:8px">Brilho<input type="range" id="pb" min="1" max="100" value="${c.brilho}"></label>${l('toque', 'Aceitar toque', c.toque ? 'Segure 1 segundo no Moto para abrir o menu' : 'Desligado: a tela quebrada não abre nada sozinha')}${l('vira', 'Virar de ponta-cabeça', 'Se o carregador ficar do outro lado')}</section>`; },
 Terminal: () => `<section><div class="c" style="background:#071213;min-height:270px;max-height:52vh;overflow:auto" id="tb"><pre>${term.length ? term.map(l => `<span style="color:var(--ac)">${esc(l[0])} $ ${esc(l[1])}</span>\n${esc(l[2])}`).join('\n') : 'Terminal do Moto. Funciona com a tela dele travada.'}${rodando ? '\n...' : ''}</pre></div><form id="ft" class="nx" style="margin:10px 0 0"><input id="qt" aria-label="Comando" placeholder="Digite um comando" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" style="font-family:'JetBrains Mono',monospace"><button class="ic" style="background:var(--ac);color:var(--on)" aria-label="Rodar">${I('send')}</button></form></section><div class="h" style="margin:0">${[['Registro da ponte', 'tail -n 15 ~/ponte.log'], ['Testar preços', 'curl -fsSL https://raw.githubusercontent.com/eualexsantos1353-code/playframe-precos/main/vigia/teste.sh | bash'], ['Espaço', 'df -h ~ | tail -n 1'], ['Erros do HomeDesk', 'tail -n 15 ~/homedesk.log']].map(c => `<button class="chip" data-a="cmd:${esc(c[1])}">${c[0]}</button>`).join('')}<button class="chip" data-a="limpa">Limpar</button></div><p class="m" style="padding:14px 16px 0">Cada comando tem até 60 segundos e não responde perguntas no meio.</p>`
 };
-const velho = () => NAT && E.moto && parseFloat(E.moto.versao) < 1.1;
+const velho = () => NAT && E.moto && parseFloat(E.moto.versao) < 1.2;
+const souMoto = () => NAT && info.ip === '127.0.0.1' && E.papel === 'dono';
 const cartaoNovo = () => nova ? `<section><div class="c" style="background:var(--ink);color:#10201f"><h2>HomeDesk ${esc(nova.versao)} saiu</h2><p style="margin:5px 0 14px;color:#3d5450;font-size:15px;white-space:pre-line">${esc(nova.notas.slice(0, 400))}</p><button class="b p w" data-a="instala" ${baixa ? 'disabled' : ''}>${baixa || 'Atualizar o app'}</button></div></section>` : '';
 const linha = (k, t, d) => `<div class="li"><span class="g"><b>${t}</b><br><small>${d}</small></span><button class="sw" role="switch" aria-checked="${!!info[k]}" aria-label="${t}" data-a="aj:${k}"></button></div>`;
 const ajustes = () => NAT ? `<section><h2>Aplicativo</h2>${info.temDigital ? linha('digital', 'Entrar com a digital', 'Pede ao abrir e depois de 1 minuto fora') : ''}${linha('volume', 'Volume do celular na TV', 'Os botões do lado mexem na TV com o app aberto')}${E.papel === 'dono' ? linha('avisos', 'Avisos no celular', 'Bateria, ponte parada, Moto sumido e Lumen novo') : ''}<div class="li"><span class="g"><b>Versão ${esc(info.versao)}</b><br><small>${nova ? `Tem a ${esc(nova.versao)}` : 'Moto em ' + esc(info.ip)}</small></span><button class="b" data-a="${nova ? 'instala' : 'olhanova'}" ${baixa ? 'disabled' : ''}>${baixa || (nova ? 'Atualizar' : 'Procurar nova')}</button></div></section>` : '';
@@ -75,7 +153,7 @@ window.HDnova = t => { const j = JSON.parse(t); nova = j.versao ? j : null; if (
 window.HDbaixa = (p, m) => { baixa = p < 0 ? '' : p >= 100 ? 'Confirma na tela do Android' : `Baixando ${p}%`; if (p < 0) toast(m, 1); if (p >= 100) setTimeout(() => { baixa = ''; desenha(); }, 15000); desenha(); };
 window.HDvolume = () => { clearTimeout(prox); prox = setTimeout(atual, 700); };
 window.HDvoltar = () => { if ($('#cheia')) { $('#cheia').remove(); return true; } if (!$('#sh').hidden) { fecha(); return true; } if (E && E.papel === 'dono' && aba !== 'casa') { A.aba('casa'); return true; } return false; };
-let pediu = false;
+let pediu = false, ultIn = 0; document.addEventListener('input', () => { ultIn = Date.now(); });
 const N = [['casa', 'Casa', 'casa'], ['tv', 'TV', 'tv'], ['moto', 'Moto', 'fone']];
 function desenha(topo) {
   if (!E) return; if (E.papel === 'tv') aba = 'tv';
@@ -84,12 +162,22 @@ function desenha(topo) {
   ult = chave; m.innerHTML = h; $('#n').hidden = E.papel === 'tv'; $('#n').innerHTML = N.map(n => `<button data-a="aba:${n[0]}" ${aba === n[0] ? 'aria-current="page"' : ''}>${I(n[2])}${n[1]}</button>`).join('');
   if (topo) m.scrollTop = 0; else { m.scrollTop = y; m.querySelectorAll('.h').forEach((x, i) => { x.scrollLeft = hs[i] || 0; }); m.querySelectorAll('input').forEach(x => { if (val[x.id]) x.value = val[x.id][0]; }); if (id && $('#' + id)) { $('#' + id).focus({ preventScroll: true }); try { $('#' + id).setSelectionRange(val[id][1], val[id][1]); } catch {} } }
   const b = $('#tb'); if (b) b.scrollTop = b.scrollHeight;
+  previa();
 }
+function previa() {
+  const v = $('#pv'); if (!v || !E.painel) return; const p = E.painel, z = v.clientWidth / p.w, w = $('#pw'), c = p.cfg, k = $('#pp'); w.style.transform = `scale(${z})`;
+  Painel.monta(w, { cfg: c, tv: { acesa: acesa(), app: E.tv.app?.nome, toca: E.tv.toca }, bat: E.moto.bat, ponte: E.moto.ponte, nova: E.nova, timer: E.timer, agora: E.agora, job: '', tempo: p.tempo }, p.w, p.h, img);
+  if (c.ponto) { k.style.cssText = `left:${c.ponto.x * 100}%;top:${c.ponto.y * 100}%;width:${c.ponto.r * 2 * p.h * z}px;height:${c.ponto.r * 2 * p.h * z}px`; }
+}
+async function muda(m, quieto) { Object.assign(E.painel.cfg, m); quieto ? previa() : desenha(); clearTimeout(pt); const envia = async () => { pz = null; try { const r = await api('acao', { a: 'painel', muda: m }); if (!puxa) { E.painel = r.painel; desenha(); } } catch (e) { if (!e.mudo) { toast(e.message, 1); atual(); } } }; if (quieto) pt = setTimeout(envia, 180); else envia(); }
+document.addEventListener('pointerdown', e => { const v = e.target.closest?.('#pv'); if (!v || !E?.painel?.cfg.ponto) return; puxa = true; v.setPointerCapture(e.pointerId); const f = x => { const b = v.getBoundingClientRect(), n = q => Math.min(1, Math.max(0, q)); muda({ ponto: { ...E.painel.cfg.ponto, x: n((x.clientX - b.left) / b.width), y: n((x.clientY - b.top) / b.height) } }, 1); }; f(e); v.onpointermove = f; v.onpointerup = v.onpointercancel = () => { v.onpointermove = null; puxa = false; }; });
+document.addEventListener('input', e => { if (e.target.id === 'pr') muda({ ponto: { ...E.painel.cfg.ponto, r: e.target.value / 100 } }, 1); if (e.target.id === 'pb') muda({ brilho: +e.target.value }, 1); });
+document.addEventListener('change', e => { if (e.target.dataset?.k) muda({ [e.target.dataset.k]: e.target.value }); });
 const abre = h => { $('#sc').innerHTML = h; $('#sh').hidden = false; }, fecha = () => { $('#sh').hidden = true; };
 let indo = false, prox;
 async function atual() {
   if (indo) return; indo = true; clearTimeout(prox);
-  try { const e = await api('estado'); const j = e.job; if (j?.fim && j.id !== jobVisto) { const era = jobVisto === 0 && !E; jobVisto = j.id; if (!era && E?.job?.id === j.id) { toast(j.res, !j.ok); if (j.res && e.exame && Date.now() - e.exame.em < 15000 && /Tudo certo|atenção/.test(j.res)) abre(exame(e.exame)); } } E = e; caiu = false; NAT?.tv(acesa()); desenha(); }
+  try { const e = await api('estado'); const j = e.job; if (j?.fim && j.id !== jobVisto) { const era = jobVisto === 0 && !E; jobVisto = j.id; if (!era && E?.job?.id === j.id) { toast(j.res, !j.ok); if (j.res && e.exame && Date.now() - e.exame.em < 15000 && /Tudo certo|atenção/.test(j.res)) abre(exame(e.exame)); } } E = e; caiu = false; NAT?.tv(acesa()); if (puxa || document.activeElement?.type === 'range' && Date.now() - ultIn < 1500) previa(); else desenha(); }
   catch (e) { if (e.fora) { caiu = true; if (E) desenha(); else { $('#m').innerHTML = `<div id="in" style="min-height:100%">${logo(64)}<h2>${esc(e.message)}</h2><button class="b p" data-a="denovo">Tentar de novo</button></div>`; } } }
   indo = false; if (E && !document.hidden) prox = setTimeout(atual, E.job && !E.job.fim ? 1500 : 5000);
 }
@@ -107,13 +195,15 @@ const A = {
   conserta: v => { fecha(); if (v === 'instalar') acao('versao', { v: E.versoes[0]?.v }); else acao(v); }, cmd: v => comando(v), cheia: () => { const d = document.createElement('button'); d.id = 'cheia'; d.setAttribute('aria-label', 'Fechar imagem'); d.innerHTML = `<img src="${img}" alt="Imagem da TV">`; d.onclick = () => d.remove(); document.body.append(d); foto(); },
   aj: k => { NAT.ajusta(k, !info[k]); }, instala: () => { if (!baixa) NAT.instala(); }, olhanova: () => { pediu = true; toast('Procurando...'); NAT.novidade(); }, busca: () => { const o = $('#onde'); if (o) o.textContent = 'Procurando o Moto no Wi-Fi...'; NAT.procura(''); },
   ip: () => abre('<form id="fi"><h2>IP do Moto</h2><p class="m" style="margin:6px 0 14px">Aparece no fim da instalação, tipo 192.168.0.47.</p><input class="f" id="qi" inputmode="decimal" autocomplete="off" aria-label="IP do Moto" placeholder="192.168.0.47"><button class="b p w" style="margin-top:12px">Usar esse</button></form>'),
+  pn: k => muda({ [k]: !E.painel.cfg[k] }), jeito: v => muda({ jeito: +v }), ponto: () => muda({ ponto: { x: .5, y: .5, r: .06 } }), semponto: () => muda({ ponto: null }), fechapainel: () => acao('fechapainel'), virapainel: () => NAT.painel(true), sobrepor: () => NAT.sobrepor(),
   limpa: () => { term = []; desenha(); }, fecha, denovo: () => atual(),
   sair: async () => { try { await api('sair', {}); } catch {} E = null; entrada(); }
 };
 document.addEventListener('click', e => { if (e.target.id === 'sh') return fecha(); const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, i = a.indexOf(':'); A[i < 0 ? a : a.slice(0, i)]?.(i < 0 ? '' : a.slice(i + 1)); });
 document.addEventListener('submit', async e => { e.preventDefault(); const id = e.target.id;
-  if (id === 'in') { const b = e.target.querySelector('button'); b.disabled = true; try { await api('entrar', { senha: $('#senha').value }); await atual(); } catch (x) { $('#ee').textContent = x.message; } b.disabled = false; }
+  if (id === 'in') { const b = e.target.querySelector('button'); b.disabled = true; try { await api('entrar', { senha: $('#senha').value }); if (NAT) info = JSON.parse(NAT.info()); await atual(); } catch (x) { $('#ee').textContent = x.message; } b.disabled = false; }
   if (id === 'fi') { const v = $('#qi').value.trim(); if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return toast('Esse IP não parece certo', 1); fecha(); const o = $('#onde'); if (o) o.textContent = 'Conferindo...'; NAT.procura(v); }
+  if (id === 'fc') { const v = $('#qc').value.trim(); if (v) { $('#qc').value = ''; $('#qc').blur(); toast('Procurando a cidade...'); try { const r = await api('acao', { a: 'painel', muda: { cidade: v } }); E.painel = r.painel; desenha(); toast(r.painel.cfg.cidade); } catch (x) { toast(x.message, 1); } } }
   if (id === 'fe') { const v = $('#qe').value; if (v.trim() && await acao('escreve', { t: v })) { $('#qe').value = ''; toast('Enviado pra TV'); fotoLogo(1200); } }
   if (id === 'ft') { const v = $('#qt').value; if (v.trim()) { $('#qt').value = ''; comando(v); } } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fecha(); });
