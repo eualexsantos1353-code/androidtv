@@ -136,7 +136,7 @@ int plat_map_key(const SDL_KeyboardEvent *e) {
     case 23: case 66: case 160: case 96: return K_OK;                 /* DPAD_CENTER, ENTER, NUMPAD_ENTER, BUTTON_A */
     case 4: case 97: case 111: return K_BACK;                         /* BACK, BUTTON_B, ESCAPE */
     case 85: return K_PLAYPAUSE; case 126: return K_PLAY; case 127: return K_PAUSE; case 86: return K_STOP;
-    case 89: return K_REW; case 90: return K_FF; case 88: return K_REW; case 87: return K_FF;   /* PREVIOUS / NEXT as rewind / forward */
+    case 89: return K_REW; case 90: return K_FF; case 88: return K_REW; case 87: { extern int player_next_ready(void); return player_next_ready() ? K_NEXT : K_FF; }   /* PREVIOUS / NEXT as rewind / forward (etapa-130: Next is the next episode when there is one) */
     case 183: return K_RED; case 184: return K_GREEN; case 185: return K_YELLOW; case 186: return K_BLUE;
     case 166: return K_CH_UP; case 167: return K_CH_DOWN; case 92: return K_CH_UP; case 93: return K_CH_DOWN;   /* CHANNEL, PAGE_UP/DOWN */
     case 84: if (e->state == SDL_PRESSED && !e->repeat) app_go(SCR_SEARCH, NULL, 0); return K_NONE;   /* SEARCH (remotes with a search key): the Search page */
@@ -193,6 +193,7 @@ void plat_pre_init(const char *appId) { (void)appId;
 void plat_post_window(SDL_Window *w) { (void)w; }
 const char *plat_asset_dir(void) { return assetDir; }
 const char *plat_data_dir(void) { return dataDir; }
+const char *plat_shared_dir(void) { static char p[900]; static int asked; if (!asked) { asked = 1; const char *e = SDL_AndroidGetExternalStoragePath(); if (e) snprintf(p, sizeof p, "%s", e); else fprintf(stderr, "[agora] no shared folder\n"); } return p[0] ? p : NULL; }
 /* the drawing surface's size is fixed by Java before SDL makes the surface (MainActivity.drawLines: 1280x720 on a box
    found weak, else 1920x1080); the window takes that size (main.c reads it back) */
 void plat_window_size(int *w, int *h, Uint32 *flags) { *w = 1920; *h = 1080; *flags = SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN; }

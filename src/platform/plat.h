@@ -11,6 +11,7 @@ void plat_post_window(SDL_Window *w);
 /* where the bundled assets are (fonts, i18n) and where to keep data (settings, caches) */
 const char *plat_asset_dir(void);
 const char *plat_data_dir(void);
+const char *plat_shared_dir(void); /* the app's folder outside its private one (adb reads it), or NULL */
 /* the window size to ask for; fullscreen on TVs */
 void plat_window_size(int *w, int *h, Uint32 *flags);
 /* maps an SDL key event to the app's key codes (sb_keys.h); 0 = not a key the app uses */

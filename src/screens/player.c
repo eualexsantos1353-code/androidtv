@@ -5,6 +5,7 @@
 #include "core/traktwatch.h"
 #include "screens/board.h"
 #include "core/scrobble.h"
+#include "core/agora.h"
 #include "core/insight.h"
 #include "core/subtr.h"
 #include "core/organize.h"
@@ -1354,6 +1355,7 @@ static void lx_draw(void) {
       key_hint(x0, cy + 90, K_OK, a1, WHITE_A(240), 0); key_hint(x0 + w1 + gap, cy + 90, K_BACK, a2, WHITE_A(200), 0); }
     gfx_opacity_pop(); }
 }
+int player_next_ready(void) { return P.open && P.started && P.live && !P.closing && !P.failed && !P.isTrailer && episodic() && P.next.has; }
 void player_key(int k, int down) {
   if (!down) { if (P.open && P.mode == 6 && k == K_OK) hub_ok_up(); return; } /* (the hub over the picture: OK let go, a tap; held, its streams) */
   if (!P.open) return; if (shrinkAt > 0) return; /* (going back into its box) */ app_touch();
@@ -1370,6 +1372,7 @@ void player_key(int k, int down) {
   if (k == K_PAUSE) { if (!paused()) { video_pause(); save_progress(1); } show_osd(1); return; }
   if (k == K_PLAYPAUSE) { toggle(); show_osd(1); return; }
   if (k == K_STOP || k == K_EXIT) { close_player(0, 0); return; }
+  if (k == K_NEXT) { if (P.next.has && !P.nx.tok) next_auto(); return; } /* etapa-130: as its button */
   if (k == K_REW) { seek_by(-1); return; } if (k == K_FF) { seek_by(1); return; }
   if (XR.on) { xr_key(k); return; } /* the X-Ray panel has the keys */
   if (k == K_BACK) { back(); return; }
@@ -1870,7 +1873,7 @@ static void close_player(int goNext, int goSim) {
     else if (!P.live && !P.isTrailer && fin && !strcmp(P.type, "series") && P.season > 0) { /* etapa-83: a season's last episode: the season's stars */
       int last = 0; const cJSON *v; cJSON_ArrayForEach(v, js_arr(P.meta, "videos")) if ((int)js_num(v, "season", -1) == P.season) { int e = (int)js_num(v, "episode", js_num(v, "number", 0)); if (e > last) last = e; }
       if (last > 1 && P.episode >= last) { Item it = lib_item(); it.ep = P.season; diaryWant = 1; diaryIt = it; } } } /* etapa-79: the diary asks, once the player has gone */
-  scrobble_player_end(video_time(), dur(), 0); tracking_player_end(video_time(), dur()); save_progress(1); video_pause(); /* (Test playback: nothing told, nothing kept) */
+  agora_end(); scrobble_player_end(video_time(), dur(), 0); tracking_player_end(video_time(), dur()); save_progress(1); video_pause(); /* (Test playback: nothing told, nothing kept) */
   /* the title's own picture fades back over the paused frame, the video goes, then the cover fades onto the app */
   closeAt = now_() + (closeArt ? 0.01 : 0.26); /* the cover fades back over the paused frame (see css()); from the loading screen the art fades at once, under the logo on its way back */
 }
@@ -2147,6 +2150,7 @@ void player_tick(float dt) {
   VidState vs = video_state();
   /* Trakt: what plays, every frame (it decides when to tell; trailers and live broadcasts never) */
   if (!P.isTrailer && !live_bcast()) { int ep = episodic(); ScrobbleItem si = { P.type, P.id, P.name, P.year, ep ? P.season : -1, ep ? P.episode : -1 };
+    { AgoraItem ag = { P.name, P.type, ep ? P.epTitle : "", P.bg[0] ? P.bg : P.poster, P.next.se, P.next.title, ep ? P.season : -1, ep ? P.episode : -1, ep && P.next.has }; agora_player(&ag, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur()); } /* etapa-130 */
     scrobble_player(&si, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur());
     tracking_player(P.type, P.vid[0] ? P.vid : P.id, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur()); } /* (and the tracking addons) */
   if (P.started && mkv && !P.isTrailer && !P.isP2p && !sp_active()) { static double spAt; if (now_() - spAt > 0.1) { spAt = now_(); double t0 = video_time(), b0 = video_buffered_end(); char sk[300]; snprintf(sk, sizeof sk, "%s|%s|%.0f|%.0f", P.id, P.vid, P.size, dur()); sp_player_tick(prev_src_pick(), sk, 0, live_bcast() || !strcmp(P.type, "tv") || !strcmp(P.type, "channel"), t0, dur(), b0 > t0 ? b0 - t0 : -1, (vs == VID_BUFFERING || vs == VID_LOADING) && !P.pw.on, paused() || P.pw.on); } } /* (seek previews not started yet: asked ten times a second, so they start the moment the index is in) */

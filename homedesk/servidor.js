@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.4.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.5.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -61,6 +61,22 @@ function manda(linha) {
 const NOMES = { [APP]: 'Lumen', 'com.google.android.youtube.tv': 'YouTube', 'com.netflix.ninja': 'Netflix', 'com.amazon.amazonvideo.livingroom': 'Prime Video', 'com.disney.disneyplus': 'Disney+', 'com.wbd.stream': 'Max', 'com.spotify.tv.android': 'Spotify', 'com.crunchyroll.crunchyroid': 'Crunchyroll', 'com.globo.globotv': 'Globoplay', 'io.freemytv': 'Free My TV', 'com.nuvio.tv': 'Nuvio', 'br.com.saimo.tv': 'Saimo', 'com.apple.atve.androidtv.appletv': 'Apple TV', 'com.plexapp.android': 'Plex', 'org.jellyfin.androidtv': 'Jellyfin', 'org.videolan.vlc': 'VLC', 'com.android.vending': 'Play Store', 'com.android.tv.settings': 'Configurações', 'com.google.android.apps.tv.launcherx': 'Início da TV' };
 const nome = p => NOMES[p] || (/(lumen|vibe)/i.test(p) ? 'Vibe' : p.split('.').filter(x => !/^(com|br|tv|android|app|org|net|io|androidtv)$/.test(x)).pop() || p).replace(/^./, c => c.toUpperCase());
 
+// O Lumen anota o que esta passando num arquivo da pasta dele (src/core/agora.c). So vale com ele aberto e a anotacao fresca.
+const artes = new Map(); const arte = u => { if (typeof u !== 'string' || u.length > 600 || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\//i.test(u)) return ''; const h = hash(u).slice(0, 20); artes.delete(h); artes.set(h, u); if (artes.size > 30) artes.delete(artes.keys().next().value); return h; };
+const txt = (x, n = 160) => String(x ?? '').slice(0, n), se = (t, e) => t > 0 && e >= 0 ? `T${t} E${e}` : e > 0 ? `Episódio ${e}` : '';
+if (conf.continua?.url) arte(conf.continua.url);
+function leLumen(n, bruto, lig) {
+  let j; try { j = JSON.parse(bruto); } catch { return; } const c = j.continua, a = j.toca;
+  if (c || (!a && conf.continua)) { const novo = c ? { nome: txt(c.nome), sub: c.tipo === 'series' ? se(+c.t, +c.e) : 'Filme', novos: +c.novos || 0, feito: Math.min(1, Math.max(0, +c.feito || 0)), arte: arte(c.arte), url: arte(c.arte) ? c.arte : '' } : null; if (JSON.stringify(novo) !== JSON.stringify(conf.continua || null)) { conf.continua = novo; guarda(); } }
+  if (!a || n.app?.id !== APP || !(lig - j.em < 45000 && lig >= j.em - 2000)) return; const x = a.prox, dur = +a.dur || 0;
+  n.toca = { id: APP, app: 'Lumen', toca: +a.estado !== 2, titulo: txt(a.nome), sub: [a.tipo === 'movie' ? 'Filme' : se(+a.t, +a.e), txt(a.ep, 100)].filter(Boolean).join(' · '), pos: Math.round(Math.min(dur || 1e9, (+a.pos || 0) + (+a.estado === 1 ? lig - j.em : 0))), dur, em: Date.now(), arte: arte(a.arte), prox: x ? { se: txt(x.se, 40), ep: txt(x.ep, 120) } : null };
+}
+async function pegaArte(h) { // baixa a capa uma vez e guarda no Moto
+  const u = artes.get(h); if (!u) throw 'Sem capa'; const d = path.join(DIR, 'capas'), f = path.join(d, h); let b; try { b = fs.readFileSync(f); } catch {}
+  if (!b) { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok || !r.url.startsWith('https://')) throw 'Sem capa'; b = Buffer.from(await r.arrayBuffer()); if (b.length > 5e6 || !tipoDe(b)) throw 'Sem capa'; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); const l = fs.readdirSync(d).map(x => [x, fs.statSync(path.join(d, x)).mtimeMs]).sort((p, q) => q[1] - p[1]); for (const [x] of l.slice(40)) fs.rmSync(path.join(d, x), { force: true }); }
+  return b;
+}
+const tipoDe = b => b.length < 100 ? '' : b.readUInt32BE(0) === 0x89504e47 ? 'image/png' : b.readUInt16BE(0) === 0xffd8 ? 'image/jpeg' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : '';
 let tv = { estado: 'semip' }, tvEm = 0, tvIndo = null;
 const SEP = '@@hd@@';
 function leTv(novo) {
@@ -68,12 +84,13 @@ function leTv(novo) {
   return tvIndo ||= (async () => {
     const estado = await tvConecta(), n = { estado, ip: tvIp() };
     if (estado === 'ok') {
-      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`].join(`; echo ${SEP}; `)], 9000);
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
       n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null;
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
       n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
       let pk = '', cur = null; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120) }; } }
+      leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0);
       const macs = [...(p[5] || '').matchAll(/link\/ether ([0-9a-f:]{17})/g)].map(m => m[1]).filter(m => m !== '02:00:00:00:00:00');
       if (macs.length && macs.join() !== conf.macs.join()) { conf.macs = macs; guarda(); }
       if (n.toca && !n.toca.toca && n.toca.id !== n.app?.id) n.toca = null; // pausado noutro app nao interessa
@@ -205,10 +222,10 @@ const terminal = cmd => new Promise(r => {
 });
 
 // ---------- painel de cabeceira ----------
-const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
-const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec'];
+const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
+const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
 const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false };
-const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; return c; };
+const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; return c; };
 const arrumaPagina = l => { if (!Array.isArray(l)) return null; const o = [], tem = new Set(); for (const w of l.slice(0, 12)) { if (!Array.isArray(w) || !BLOCOS.includes(w[0]) || tem.has(w[0])) return null; const [, x, y, a, b] = w; if (![x, y, a, b].every(Number.isInteger) || x < 0 || y < 0 || a < 2 || b < 2 || x + a > 12 || y + b > 6) return null; if (o.some(q => x < q[1] + q[3] && q[1] < x + a && y < q[2] + q[4] && q[2] < y + b)) return null; tem.add(w[0]); o.push([w[0], x, y, a, b]); } return o; };
 let visto = { em: 0, w: 873, h: 393 }, mira = 0, sair = 0;
 let tempo = null, tempoEm = 0, tempoIndo = false;
@@ -238,7 +255,8 @@ async function mudaPainel(b) {
   if (typeof m.cidade === 'string') { const t = m.cidade.trim().slice(0, 60); if (t) c.cidade = await achaCidade(t); else { c.cidade = ''; conf.lugar = null; tempo = null; } }
   if (m.times) agendaEm = 0; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
-const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), lances: lancesAgora() });
+const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), lances: lancesAgora(), continua: continua() });
 
 // ---------- futebol ao vivo (placar publico da ESPN) ----------
 const ESPN = process.env.HD_ESPN || 'https://site.api.espn.com', ESCUDO = process.env.HD_ESCUDO || 'https://a.espncdn.com';
@@ -307,7 +325,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
+  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, continua: continua(), jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
 }
 
 // ---------- acoes ----------
@@ -375,6 +393,7 @@ const srv = http.createServer(async (q, r) => {
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
     if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})$/); if (z) visto = { em: Date.now(), w: +z[1], h: +z[2] }; return manda2(200, await painelDados(papel)); }
+    if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(() => null); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/mototela') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono vê a tela do Moto' }); await mPrecisa(); const p = await mAdb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 100 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'O Moto não mandou a imagem'; mTam = [p.so.readUInt32BE(16), p.so.readUInt32BE(20)]; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
     if (url === '/api/tela') { await precisaTv(); const p = await adb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 1000 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'A TV não mandou a imagem'; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }

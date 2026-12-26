@@ -9,6 +9,7 @@ enum {
   K_CH_UP, K_CH_DOWN, K_EXIT,
   K_CURSOR_SHOW, K_CURSOR_HIDE,  /* the Magic Remote pointer appeared / went away */
   K_CHAR,                         /* typed text (login fields): the codepoint comes separately */
-  K_INFO                          /* the remote's Info key: Stats for nerds on and off, anywhere */
+  K_INFO,                         /* the remote's Info key: Stats for nerds on and off, anywhere */
+  K_NEXT                          /* etapa-130: the Next key while an episode has one after it (HomeDesk's panel, remotes with the key) */
 };
 #endif
