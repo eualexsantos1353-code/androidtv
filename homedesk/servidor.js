@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.2.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.3.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -153,6 +153,47 @@ async function tudoCerto(diz) {
 async function dormeTv() { if (await tvConecta() !== 'ok') return false; await adb(['shell', 'input keyevent 223'], 8000); tvEm = 0; return true; }
 setInterval(async () => { if (conf.timer && Date.now() >= conf.timer) { conf.timer = 0; guarda(); const t = await leTv(true); if (t.estado === 'ok' && t.acesa) { await dormeTv(); anota('TV desligada pelo timer'); } } }, 5000).unref?.();
 
+// ---------- a TV continua na rede? ----------
+// Chama de minuto em minuto (isso tambem ajuda a TV a nao largar o Wi-Fi) e anota quando ela some ou volta.
+const REDE = path.join(DIR, 'rede.json'); let rede = []; try { rede = JSON.parse(le(REDE)) || []; } catch {}
+const chamaTv = async () => { const ip = tvIp(); if (!ip) return; let on = await aberta(ip, 5555, 2500); if (!on && rede[0]?.on) { await espera(8000); on = await aberta(ip, 5555, 2500); } if (rede[0]?.on !== on) { rede.unshift({ em: Date.now(), on }); rede = rede.slice(0, 30); try { fs.writeFileSync(REDE, JSON.stringify(rede)); } catch {} } };
+setInterval(() => chamaTv().catch(() => {}), 60000); setTimeout(() => chamaTv().catch(() => {}), 3000);
+
+// ---------- tela do proprio Moto ----------
+// O Moto se liga nele mesmo pela Depuracao por Wi-Fi (127.0.0.1), pareada uma vez com o codigo do Android.
+let mPorta = 0, mIndo = null, pedeDepura = 0, mTam = null;
+const mId = () => '127.0.0.1:' + mPorta, mAdb = (a, ms, op) => roda('adb', ['-s', mId(), ...a], ms, op);
+async function mOk() { return mPorta > 0 && (await roda('adb', ['-s', mId(), 'get-state'], 4000)).so.trim() === 'device'; }
+async function mProcura() { // a porta muda sempre que o Android religa a depuracao
+  const ps = []; if (conf.mTela?.porta) ps.push(conf.mTela.porta); for (let i = 30000; i < 50000; i++) if (i !== conf.mTela?.porta) ps.push(i);
+  for (let i = 0; i < ps.length; i += 400) {
+    const ab = (await Promise.all(ps.slice(i, i + 400).map(async q => (await aberta('127.0.0.1', q, 500)) ? q : 0))).filter(Boolean);
+    for (const q of ab) { await roda('adb', ['connect', '127.0.0.1:' + q], 6000); mPorta = q; if (await mOk()) { conf.mTela = { ok: true, porta: q }; guarda(); return true; } await roda('adb', ['disconnect', '127.0.0.1:' + q], 3000); }
+  }
+  mPorta = 0; return false;
+}
+const mConecta = () => mIndo ||= (async () => {
+  if (await mOk()) return true; if (await mProcura()) return true; if (!conf.mTela?.ok) return false;
+  pedeDepura = Date.now() + 25000; for (let i = 0; i < 3; i++) { await espera(6000); if (await mProcura()) { pedeDepura = 0; return true; } } return false;
+})().finally(() => { mIndo = null; });
+const mPrecisa = async () => { if (!conf.mTela?.ok) throw 'Falta preparar a tela do Moto'; if (!await mConecta()) throw 'A Depuração por Wi-Fi do Moto está desligada. Liga ela no Moto.'; };
+async function mPareia(b) {
+  const porta = +b.porta, cod = String(b.codigo || ''); if (!(porta > 1023 && porta < 65536) || !/^\d{6}$/.test(cod)) throw 'Confere a porta e o código de 6 números';
+  const r = await roda('adb', ['pair', '127.0.0.1:' + porta, cod], 20000), t = String(r.so) + r.se; if (!/Successfully paired/i.test(t)) throw 'O Android não aceitou. O código muda toda vez: abre a janela dele de novo e tenta com o novo.';
+  conf.mTela = { ok: true, porta: 0 }; guarda(); if (!await mProcura()) throw 'Pareou, mas não consegui ligar. Deixa a Depuração por Wi-Fi ligada e abre esta aba de novo.';
+  await mAdb(['shell', 'pm grant app.homedesk android.permission.WRITE_SECURE_SETTINGS'], 8000); // para o app religar a depuracao sozinho depois de reiniciar
+  return { msg: 'Pronto! A tela do Moto está ligada.' };
+}
+const limpo = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 200), paraInput = t => `input text '${t.replace(/'/g, `'\\''`).replace(/ /g, '%s')}'`;
+async function mMexe(b) {
+  await mPrecisa(); const [w, h] = mTam || [1080, 2400], n = (v, m) => Math.round(Math.min(1, Math.max(0, +v || 0)) * (m - 1)), T = { voltar: 4, inicio: 3, recentes: 187, energia: 26, apaga: 67, enter: 66 };
+  if (b.t === 'toque') await mAdb(['shell', `input tap ${n(b.x, w)} ${n(b.y, h)}`], 8000);
+  else if (b.t === 'arrasta') await mAdb(['shell', `input swipe ${n(b.x, w)} ${n(b.y, h)} ${n(b.x2, w)} ${n(b.y2, h)} ${Math.min(1500, Math.max(80, +b.ms || 250)) | 0}`], 9000);
+  else if (b.t === 'escreve') { const t = limpo(b.texto); if (t.trim()) await mAdb(['shell', paraInput(t)], 12000); }
+  else if (Object.hasOwn(T, b.t)) await mAdb(['shell', 'input keyevent ' + T[b.t]], 8000); else throw 'Não conheço esse comando';
+  return {};
+}
+
 // ---------- terminal ----------
 let pasta = CASA;
 const terminal = cmd => new Promise(r => {
@@ -193,7 +234,7 @@ const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, 
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, agora: Date.now() };
+  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, depura: Date.now() < pedeDepura, agora: Date.now() };
 }
 
 // ---------- acoes ----------
@@ -204,6 +245,7 @@ const DA_TV = {
   escreve: async b => { const t = String(b.t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 200); if (!t.trim()) throw 'Escreve alguma coisa'; await precisaTv(); await adb(['shell', `input text '${t.replace(/'/g, `'\\''`).replace(/ /g, '%s')}'`], 15000); return {}; },
   energia: async b => {
     if (b.liga === 'troca') { const t = await leTv(true); b.liga = !(t.estado === 'ok' && t.acesa); }
+    if (b.liga && b.ir && await tvConecta() !== 'ok') { acordaPelaRede(); await espera(2500); if (await tvConecta() !== 'ok') return { ir: true, acesa: false }; } // o celular manda o infravermelho
     if (!b.liga) { if (!await dormeTv()) throw 'A TV já não responde. Deve estar desligada.'; conf.timer = 0; guarda(); anota('TV desligada'); return { msg: 'TV desligada', acesa: false }; }
     let e = await tvConecta(); if (e !== 'ok') { if (!conf.macs.length) throw 'A TV sumiu da rede. Liga no controle uma vez.'; for (let i = 0; i < 6 && e !== 'ok'; i++) { acordaPelaRede(); await espera(2000); e = await tvConecta(); } }
     if (e !== 'ok') throw 'Não consegui acordar a TV pela rede. Liga no controle.'; await adb(['shell', 'input keyevent 224'], 8000); tvEm = 0; anota('TV ligada'); return { msg: 'TV ligada', acesa: true };
@@ -213,7 +255,7 @@ const DA_TV = {
   abre: async b => { const a = (conf.apps || []).find(x => x.id === b.id); if (!a) throw 'Não achei esse app na TV'; await precisaTv(); await adb(['shell', `input keyevent 224; monkey -p ${a.id} -c android.intent.category.LEANBACK_LAUNCHER 1`], 15000); tvEm = 0; return { msg: `Abrindo ${a.nome}` }; },
 };
 const DO_DONO = {
-  painel: mudaPainel,
+  painel: mudaPainel, pareia: mPareia, mexe: mMexe,
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
@@ -227,7 +269,7 @@ async function estado(papel) {
   const t = await leTv(), base = { papel, tv: t, timer: conf.timer || 0, apps: conf.apps || [], agora: Date.now() };
   if (papel !== 'dono') return base;
   const l = await leVersoes(), nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~'), painel: painelInfo() };
+  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~'), painel: painelInfo(), mTela: { ok: !!conf.mTela?.ok }, rede: rede.slice(0, 8) };
 }
 
 // ---------- porta de entrada ----------
@@ -259,6 +301,7 @@ const srv = http.createServer(async (q, r) => {
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
     if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})$/); if (z) visto = { em: Date.now(), w: +z[1], h: +z[2] }; return manda2(200, await painelDados(papel)); }
+    if (url === '/api/mototela') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono vê a tela do Moto' }); await mPrecisa(); const p = await mAdb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 100 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'O Moto não mandou a imagem'; mTam = [p.so.readUInt32BE(16), p.so.readUInt32BE(20)]; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
     if (url === '/api/tela') { await precisaTv(); const p = await adb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 1000 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'A TV não mandou a imagem'; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
     if (q.method !== 'POST') return manda2(405, { erro: 'Use POST' });
     const b = await corpo(q);
