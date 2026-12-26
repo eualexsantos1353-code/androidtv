@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.5.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.6.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -225,8 +225,11 @@ const terminal = cmd => new Promise(r => {
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
 const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false };
-const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; return c; };
-const arrumaPagina = l => { if (!Array.isArray(l)) return null; const o = [], tem = new Set(); for (const w of l.slice(0, 12)) { if (!Array.isArray(w) || !BLOCOS.includes(w[0]) || tem.has(w[0])) return null; const [, x, y, a, b] = w; if (![x, y, a, b].every(Number.isInteger) || x < 0 || y < 0 || a < 2 || b < 2 || x + a > 12 || y + b > 6) return null; if (o.some(q => x < q[1] + q[3] && q[1] < x + a && y < q[2] + q[4] && q[2] < y + b)) return null; tem.add(w[0]); o.push([w[0], x, y, a, b]); } return o; };
+const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
+// Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
+const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
+if (conf.painel && !conf.painel.pgs) { const velhas = conf.painel.paginas || {}; conf.painel.pgs = {}; for (const k in PAGINAS) { const t = JSON.stringify(velhas[k]); if (velhas[k]?.length && t !== JSON.stringify(PAGINAS[k]) && t !== CAB_ANTIGA) conf.painel.pgs[k] = dobra(velhas[k]); } delete conf.painel.paginas; guarda(); }
+const arrumaPagina = l => { if (!Array.isArray(l)) return null; const o = [], tem = new Set(); for (const w of l.slice(0, 12)) { if (!Array.isArray(w) || !BLOCOS.includes(w[0]) || tem.has(w[0])) return null; const [, x, y, a, b] = w; if (![x, y, a, b].every(Number.isInteger) || x < 0 || y < 0 || a < 3 || b < 2 || x + a > 24 || y + b > 12) return null; if (o.some(q => x < q[1] + q[3] && q[1] < x + a && y < q[2] + q[4] && q[2] < y + b)) return null; tem.add(w[0]); o.push([w[0], x, y, a, b]); } return o; };
 let visto = { em: 0, w: 873, h: 393 }, mira = 0, sair = 0;
 let tempo = null, tempoEm = 0, tempoIndo = false;
 async function buscaTempo() { // Open-Meteo, sem chave
@@ -247,13 +250,15 @@ async function mudaPainel(b) {
   if (Object.hasOwn(PAGINAS, m.fixa || '')) c.fixa = m.fixa;
   if (typeof m.recado === 'string') c.recado = m.recado.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (Array.isArray(m.times)) c.times = PADRAO.times.filter(t => m.times.includes(t));
-  if (m.paginas && typeof m.paginas === 'object') for (const k in PAGINAS) if (Object.hasOwn(m.paginas, k)) { const l = m.paginas[k] === null ? PAGINAS[k] : arrumaPagina(m.paginas[k]); if (!l) throw 'Não consegui guardar essa arrumação'; c.paginas = { ...c.paginas, [k]: l }; }
+  const pgs = { ...(conf.painel?.pgs || {}) }; if (m.pgs && typeof m.pgs === 'object') for (const k in PGS) if (Object.hasOwn(m.pgs, k)) { if (m.pgs[k] === null) { delete pgs[k]; continue; } const l = arrumaPagina(m.pgs[k]); if (!l) throw 'Não consegui guardar essa arrumação'; pgs[k] = l; }
+  if (m.paginas) throw 'Atualiza o aplicativo HomeDesk para montar o painel';
+  if (Object.hasOwn(PGS, b.ver || '')) ver = { k: b.ver, ate: Date.now() + 25000 };
   for (const k of ['apaga', 'acende']) if (/^([01]\d|2[0-3]):[0-5]\d$/.test(m[k] || '')) c[k] = m[k];
   if (+m.brilho >= 1 && +m.brilho <= 100) c.brilho = Math.round(+m.brilho);
   if (typeof m.vira === 'boolean' && m.vira !== c.vira) { c.vira = m.vira; if (c.ponto) c.ponto = { ...c.ponto, x: 1 - c.ponto.x, y: 1 - c.ponto.y }; }
   if (m.ponto === null) c.ponto = null; else if (m.ponto) { const n = v => Math.min(1, Math.max(0, +v || 0)); c.ponto = { x: n(m.ponto.x), y: n(m.ponto.y), r: Math.min(.3, Math.max(.01, +m.ponto.r || .05)) }; mira = Date.now() + 20000; }
   if (typeof m.cidade === 'string') { const t = m.cidade.trim().slice(0, 60); if (t) c.cidade = await achaCidade(t); else { c.cidade = ''; conf.lugar = null; tempo = null; } }
-  if (m.times) agendaEm = 0; conf.painel = c; guarda(); return { painel: painelInfo() };
+  if (m.times) agendaEm = 0; delete c.paginas; delete c.meus; c.pgs = pgs; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
 const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
 const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), lances: lancesAgora(), continua: continua() });
@@ -312,7 +317,7 @@ async function escudo(id) { // guarda no Moto depois da primeira vez
   const d = path.join(DIR, 'escudos'), f = path.join(d, id + '.png'); try { return fs.readFileSync(f); } catch {}
   const r = await fetch(`${ESCUDO}/i/teamlogos/soccer/500/${id}.png`, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw 'Sem escudo'; const b = Buffer.from(await r.arrayBuffer()); if (b.length > 800000 || b.length < 100 || b.readUInt32BE(0) !== 0x89504e47) throw 'Sem escudo'; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); return b;
 }
-let abrir = 0;
+let abrir = 0, ver = { k: '', ate: 0 };
 async function abrePainel() {
   if (Date.now() - visto.em < 15000) return { msg: 'O painel já está aberto no Moto' }; abrir = Date.now(); sair = 0;
   if (conf.mTela?.ok && await mOk()) await mAdb(['shell', 'am broadcast -n app.homedesk/.Ligou -a app.homedesk.PAINEL'], 8000); else await roda('am', ['broadcast', '-n', 'app.homedesk/.Ligou', '-a', 'app.homedesk.PAINEL'], 12000);
@@ -325,7 +330,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, continua: continua(), jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
+  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
 }
 
 // ---------- acoes ----------
