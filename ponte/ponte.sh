@@ -1,8 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Ponte do Lumen: instala a versao nova na TV pela rede (ADB) e conversa pelo Telegram.
-#   bash ponte.sh configurar | agora | ligar | parar
+#   bash ponte.sh configurar | agora | achar | ligar | parar
 set -u
-VERSAO=1
+VERSAO=2
+APP="app.stremioorigin.tv"
 REPO="eualexsantos1353-code/androidtv"
 RAIZ="${PONTE_RAIZ:-https://raw.githubusercontent.com/$REPO/main/ponte}"
 API="${PONTE_API:-https://api.telegram.org}"; GH="${PONTE_GH:-https://github.com}"
@@ -22,6 +23,14 @@ procura_tv() { # quem responde na porta do ADB, na mesma rede
   local eu base i; eu=${PONTE_EU:-$(meu_ip)}; [ -n "$eu" ] || return 1; base=${eu%.*}
   for i in $(seq 1 254); do [ "$base.$i" = "$eu" ] || ( timeout 2 bash -c "exec 3<>/dev/tcp/$base.$i/5555" 2>/dev/null && echo "$base.$i" ) & [ $((i % 64)) = 0 ] && wait; done; wait; }
 tv_ok() { adb connect "$TV_IP:5555" >/dev/null 2>&1; [ "$(adb -s "$TV_IP:5555" get-state 2>/dev/null)" = "device" ]; }
+
+usando() { # TV acordada com o Lumen na frente: instalar agora fecharia o app
+  local o; o=$(timeout 15 adb -s "$TV_IP:5555" shell 'dumpsys power | grep -m1 mWakefulness=; dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"' 2>/dev/null)
+  grep -q 'mWakefulness=Awake' <<<"$o" && grep -q "$APP/" <<<"$o"; }
+achar() { # o IP da TV mudou: procura quem ja autorizou este aparelho e tem o Lumen
+  local ip; for ip in $(procura_tv | sort -u); do
+    TV_IP=$ip; tv_ok && [ -n "$(timeout 10 adb -s "$ip:5555" shell pm path "$APP" 2>/dev/null)" ] && { guarda; diz "Achei a TV em $ip."; return 0; }; done
+  diz "Nao achei a TV na rede."; return 1; }
 
 configurar() {
   echo; echo "Liga a TV e deixa a depuracao pela rede ativada nela."
@@ -47,19 +56,30 @@ configurar() {
   sleep 1; echo; echo "PRONTO. A ponte esta ligada. Pode sair do Termux, mas nao fecha ele."
 }
 
-agora() { # $1 = pedido: responde sempre
-  local ped=${1:-} j ver url sha apk saida; [ -n "$TV_IP" ] || { diz "Falta configurar"; return 1; }
+agora() { # uma instalacao por vez, mesmo com o HomeDesk pedindo junto
+  local t="$DIR/trava" p rc; p=$(cat "$t" 2>/dev/null)
+  if [ -n "$p" ] && [ "$p" != $$ ] && kill -0 "$p" 2>/dev/null && [ -z "$(find "$t" -mmin +20 2>/dev/null)" ]; then diz "Ja tem uma instalacao em andamento."; return 1; fi
+  echo $$ > "$t"; instala "$@"; rc=$?; rm -f "$t"; return $rc; }
+instala() { # $1 = pedido: responde sempre
+  local ped=${1:-} j ver url sha apk saida
+  [ -f "$CONF" ] && . "$CONF" # o IP pode ter mudado com a ponte ligada
+  [ -n "$TV_IP" ] || { diz "Falta configurar"; return 1; }
   r() { if [ -n "$ped" ]; then avisa "$1"; else diz "$1"; fi; }
   j=$(curl -fsSL -m 30 "$GH/$REPO/releases/latest/download/lumen.json") || { r "O GitHub nao respondeu."; return 1; }
   ver=$(jq -r '.version // empty' <<<"$j"); url=$(jq -r '.ipkUrl // empty' <<<"$j"); sha=$(jq -r '.ipkHash.sha256 // empty' <<<"$j")
   [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { r "Resposta estranha do GitHub."; return 1; }
   case "$url" in "$GH/$REPO/releases/download/"*) ;; *) r "Endereco inesperado, nao vou baixar."; return 1;; esac
   if [ "$(cat "$FEITO" 2>/dev/null)" = "$ver" ]; then r "A TV ja esta na $ver."; return 0; fi
+  # versao que ele trocou por outra: so volta a instalar se ele pedir
+  if [ -z "$ped" ] && [ "$(cat "$DIR/segura" 2>/dev/null)" = "$ver" ]; then return 0; fi
   if ! tv_ok; then r "Saiu a $ver, mas a TV esta desligada ou nao autorizou. Tento de novo depois."; return 1; fi
+  if [ -z "$ped" ] && usando; then
+    [ "$(cat "$DIR/espera" 2>/dev/null)" = "$ver" ] || { echo "$ver" > "$DIR/espera"; diz "Saiu a $ver. Espero voce sair do Lumen para instalar."; }
+    return 2; fi
   apk="$DIR/lumen.apk"; curl -fsSL -m 600 -o "$apk" "$url" || { r "Nao consegui baixar a $ver."; return 1; }
   if [ "$(sha256sum "$apk" | cut -d' ' -f1)" != "$sha" ]; then rm -f "$apk"; r "O APK da $ver veio com defeito. Nao instalei."; return 1; fi
   saida=$(adb -s "$TV_IP:5555" install -r "$apk" 2>&1); rm -f "$apk"
-  if grep -q Success <<<"$saida"; then echo "$ver" > "$FEITO"; avisa "Lumen $ver instalado na TV."; return 0; fi
+  if grep -q Success <<<"$saida"; then echo "$ver" > "$FEITO"; rm -f "$DIR/segura" "$DIR/espera"; avisa "Lumen $ver instalado na TV."; return 0; fi
   saida="Nao consegui instalar a $ver na TV: $(tail -n 1 <<<"$saida")"
   if [ -z "$ped" ] && [ "$(cat "$DIR/falhou" 2>/dev/null)" = "$ver" ]; then diz "$saida"; else echo "$ver" > "$DIR/falhou"; avisa "$saida"; fi # (sozinha, um aviso so por versao)
   return 1; }
@@ -85,6 +105,6 @@ vivo() { local p; p=$(cat "$DIR/pid" 2>/dev/null) && [ -n "$p" ] && [ "$p" != $$
 parar() { if vivo; then kill "$(cat "$DIR/pid")"; echo "Ponte parada."; else echo "Ela ja estava parada."; fi; rm -f "$DIR/pid"; }
 ligar() { if vivo; then echo "A ponte ja esta ligada."; return; fi; echo $$ > "$DIR/pid"; command -v termux-wake-lock >/dev/null && termux-wake-lock
   [ -f "$HOME/ponte.log" ] && tail -n 300 "$HOME/ponte.log" > "$DIR/log" && cat "$DIR/log" > "$HOME/ponte.log"; diz "Ponte ligada."
-  local prox=0; while true; do if [ "$(date +%s)" -ge "$prox" ]; then agora; prox=$(($(date +%s) + 900)); fi; ouve; done; }
+  local prox=0; while true; do if [ "$(date +%s)" -ge "$prox" ]; then agora; [ $? = 2 ] && prox=$(($(date +%s) + 180)) || prox=$(($(date +%s) + 900)); fi; ouve; done; }
 
-case "${1:-}" in configurar) configurar ;; agora) agora ;; ligar) ligar ;; parar) parar ;; *) echo "Use: configurar, agora, ligar ou parar" ;; esac
+case "${1:-}" in configurar) configurar ;; agora) agora "${2:-}" ;; achar) achar ;; ligar) ligar ;; parar) parar ;; *) echo "Use: configurar, agora, achar, ligar ou parar" ;; esac

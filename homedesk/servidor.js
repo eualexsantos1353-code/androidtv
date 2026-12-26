@@ -1,0 +1,234 @@
+// HomeDesk: servidor do celular velho. Node puro, sem dependencias.
+//   node servidor.js          liga (porta 8899)
+//   node servidor.js senha    cria ou troca as senhas
+'use strict';
+const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
+const { execFile, spawn } = require('child_process');
+const VERSAO = '1.0.0', PORTA = +(process.env.HD_PORTA || 8899);
+const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
+const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
+fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
+const CONF = path.join(DIR, 'conf.json');
+let conf = {}; try { conf = JSON.parse(fs.readFileSync(CONF, 'utf8')); } catch {}
+conf.sessoes ||= {}; conf.macs ||= [];
+const guarda = () => { fs.writeFileSync(CONF + '.t', JSON.stringify(conf), { mode: 0o600 }); fs.renameSync(CONF + '.t', CONF); };
+const le = f => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const hash = x => crypto.createHash('sha256').update(x).digest('hex');
+const cifra = (s, sal = crypto.randomBytes(16).toString('hex')) => sal + ':' + crypto.scryptSync(s, sal, 32).toString('hex');
+const confere = (s, g) => { if (!g) return false; const [sal, h] = g.split(':'); return crypto.timingSafeEqual(Buffer.from(h, 'hex'), crypto.scryptSync(s, sal, 32)); };
+
+if (process.argv[2] === 'senha') { senhas(); return; }
+function pergunta(t) {
+  return new Promise(ok => {
+    const e = process.stdin; e.setRawMode?.(true); e.resume(); e.setEncoding('utf8'); let s = ''; process.stdout.write(t);
+    const f = d => { for (const c of d) { if (c === '\u0003') process.exit(1); if (c === '\r' || c === '\n') { e.removeListener('data', f); e.setRawMode?.(false); e.pause(); process.stdout.write('\n'); return ok(s); } if (c === '\u007f' || c === '\b') { if (s) { s = s.slice(0, -1); process.stdout.write('\b \b'); } } else { s += c; process.stdout.write('*'); } } };
+    e.on('data', f);
+  });
+}
+async function senhas() {
+  console.log('\nCrie uma senha so para o HomeDesk. Nao use a do banco nem a do e-mail.');
+  let a; for (;;) { a = await pergunta('Sua senha (6 ou mais): '); if (a.length < 6) { console.log('Curta demais.'); continue; } if (a === await pergunta('Repete: ')) break; console.log('Ficaram diferentes. De novo.'); }
+  let b; for (;;) { b = await pergunta('Senha so da TV, para outra pessoa (Enter para pular): '); if (!b) break; if (b.length < 4) { console.log('Use 4 ou mais.'); continue; } if (b === a) { console.log('Tem que ser diferente da sua.'); continue; } break; }
+  conf.dono = cifra(a); conf.tv = b ? cifra(b) : ''; conf.sessoes = {}; guarda(); console.log('Senha guardada.');
+}
+
+// ---------- comandos ----------
+const roda = (cmd, args, ms = 10000, op = {}) => new Promise(r => execFile(cmd, args, { timeout: ms, maxBuffer: 40e6, ...op }, (e, so, se) => r({ ok: !e, so: so ?? '', se: String(se ?? '') })));
+const tvIp = () => (le(path.join(PONTE, 'conf')).match(/^TV_IP=([0-9.]+)$/m) || [])[1] || '';
+const tvId = () => tvIp() + ':5555';
+const adb = (args, ms, op) => roda('adb', ['-s', tvId(), ...args], ms, op);
+const aberta = (ip, porta = 5555, ms = 1200) => new Promise(r => { const s = net.connect({ host: ip, port: porta }); const f = v => { s.destroy(); r(v); }; s.setTimeout(ms, () => f(false)); s.on('connect', () => f(true)); s.on('error', () => f(false)); });
+async function tvConecta() { // 'ok' | 'fora' | 'recusou' | 'semip'
+  const ip = tvIp(); if (!ip) return 'semip';
+  if (!await aberta(ip)) return 'fora';
+  let s = await roda('adb', ['-s', tvId(), 'get-state'], 5000);
+  if (s.so.trim() !== 'device') { await roda('adb', ['connect', tvId()], 8000); s = await roda('adb', ['-s', tvId(), 'get-state'], 5000); }
+  return s.so.trim() === 'device' ? 'ok' : 'recusou';
+}
+
+// Uma sessao aberta com a TV: cada tecla vai por ela e responde bem mais rapido.
+let shell = null, shellIp = '';
+function manda(linha) {
+  if (!shell || shellIp !== tvId()) {
+    shell?.kill(); shellIp = tvId();
+    const s = spawn('adb', ['-s', shellIp, 'shell'], { stdio: ['pipe', 'ignore', 'ignore'] }); shell = s;
+    s.on('error', () => { if (shell === s) shell = null; }); s.on('exit', () => { if (shell === s) shell = null; }); s.stdin.on('error', () => {});
+  }
+  shell.stdin.write(linha + '\n');
+}
+
+const NOMES = { [APP]: 'Lumen', 'com.google.android.youtube.tv': 'YouTube', 'com.netflix.ninja': 'Netflix', 'com.amazon.amazonvideo.livingroom': 'Prime Video', 'com.disney.disneyplus': 'Disney+', 'com.wbd.stream': 'Max', 'com.spotify.tv.android': 'Spotify', 'com.crunchyroll.crunchyroid': 'Crunchyroll', 'com.globo.globotv': 'Globoplay', 'io.freemytv': 'Free My TV', 'com.nuvio.tv': 'Nuvio', 'br.com.saimo.tv': 'Saimo', 'com.apple.atve.androidtv.appletv': 'Apple TV', 'com.plexapp.android': 'Plex', 'org.jellyfin.androidtv': 'Jellyfin', 'org.videolan.vlc': 'VLC', 'com.android.vending': 'Play Store', 'com.android.tv.settings': 'Configurações', 'com.google.android.apps.tv.launcherx': 'Início da TV' };
+const nome = p => NOMES[p] || (/(lumen|vibe)/i.test(p) ? 'Vibe' : p.split('.').filter(x => !/^(com|br|tv|android|app|org|net|io|androidtv)$/.test(x)).pop() || p).replace(/^./, c => c.toUpperCase());
+
+let tv = { estado: 'semip' }, tvEm = 0, tvIndo = null;
+const SEP = '@@hd@@';
+function leTv(novo) {
+  if (!novo && Date.now() - tvEm < 3500) return Promise.resolve(tv);
+  return tvIndo ||= (async () => {
+    const estado = await tvConecta(), n = { estado, ip: tvIp() };
+    if (estado === 'ok') {
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`].join(`; echo ${SEP}; `)], 9000);
+      const p = String(so).split(SEP).map(x => x.trim());
+      n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null;
+      const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
+      n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
+      let pk = '', cur = null; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3 } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120) }; } }
+      const macs = [...(p[5] || '').matchAll(/link\/ether ([0-9a-f:]{17})/g)].map(m => m[1]).filter(m => m !== '02:00:00:00:00:00');
+      if (macs.length && macs.join() !== conf.macs.join()) { conf.macs = macs; guarda(); }
+      if (n.toca && !n.toca.toca && n.toca.id !== n.app?.id) n.toca = null; // pausado noutro app nao interessa
+      if (n.lumen) fs.writeFileSync(path.join(PONTE, 'instalada'), n.lumen);
+    }
+    tv = n; tvEm = Date.now(); return n;
+  })().finally(() => { tvIndo = null; });
+}
+function acordaPelaRede() { // Wake-on-LAN: so funciona se a TV aceitar
+  for (const mac of conf.macs) { const m = Buffer.from(mac.replace(/:/g, ''), 'hex'), pk = Buffer.concat([Buffer.alloc(6, 255), ...Array(16).fill(m)]), s = dgram.createSocket('udp4'); s.on('error', () => s.close()); s.bind(() => { s.setBroadcast(true); const dest = tvIp().replace(/\d+$/, '255'); s.send(pk, 9, dest, () => s.send(pk, 9, '255.255.255.255', () => { try { s.close(); } catch {} })); }); }
+}
+
+// ---------- celular ----------
+let bat = null, batEm = 0;
+async function leMoto() {
+  if (Date.now() - batEm > 30000) { batEm = Date.now(); const r = await roda('termux-battery-status', [], 6000); try { const j = JSON.parse(r.so); bat = { p: Math.round(j.percentage), t: Math.round(j.temperature * 10) / 10, carga: /CHARGING|FULL/.test(j.status) && !/DIS|NOT/.test(j.status) }; } catch { bat = null; } }
+  const df = await roda('df', ['-k', CASA]), c = String(df.so).trim().split('\n').pop().split(/\s+/);
+  const n = c.findIndex(x => /%$/.test(x));
+  return { bat, livre: +c[n - 1] * 1024 || 0, total: +c[n - 3] * 1024 || 0, ligado: Math.round(os.uptime()), ponte: ponteViva(), versao: VERSAO };
+}
+const ponteViva = () => { const p = le(path.join(PONTE, 'pid')); if (!/^\d+$/.test(p)) return false; try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes('ponte.sh'); } catch { return false; } };
+
+// ---------- versoes do Lumen ----------
+let vers = [], versEm = 0;
+async function leVersoes(forca) {
+  if (!forca && Date.now() - versEm < 15 * 60000) return vers;
+  versEm = Date.now();
+  try {
+    const r = await fetch(`${GH}/repos/${REPO}/releases?per_page=12`, { headers: { 'user-agent': 'HomeDesk' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw 0;
+    const l = (await r.json()).filter(x => !x.draft && !x.prerelease).map(x => { const a = (x.assets || []).find(y => /\.apk$/.test(y.name)), v = (x.tag_name.match(/^lumen-(\d+\.\d+\.\d+)$/) || [])[1]; return a && v && /^sha256:[0-9a-f]{64}$/.test(a.digest || '') && a.browser_download_url.startsWith(`${process.env.HD_DL || 'https://github.com'}/${REPO}/releases/download/`) ? { v, data: x.published_at, url: a.browser_download_url, sha: a.digest.slice(7), mb: Math.round(a.size / 1e6) } : null; }).filter(Boolean);
+    const num = v => v.split('.').reduce((a, b) => a * 1000 + +b, 0); if (l.length) vers = l.sort((a, b) => num(b.v) - num(a.v));
+  } catch { versEm = Date.now() - 13 * 60000; }
+  return vers;
+}
+
+// ---------- tarefas demoradas e registro ----------
+let job = null;
+const LOG = path.join(DIR, 'registro.json'); let reg = []; try { reg = JSON.parse(le(LOG)); } catch {}
+const anota = t => { reg.unshift({ em: Date.now(), t }); reg = reg.slice(0, 60); try { fs.writeFileSync(LOG, JSON.stringify(reg)); } catch {} };
+function tarefa(texto, f) {
+  if (job && !job.fim) throw 'Espera terminar: ' + job.texto;
+  const j = job = { id: Date.now(), texto, fim: false, ok: false, res: '' };
+  f(t => { j.texto = t; }).then(r => { j.ok = true; j.res = r; }, e => { j.res = typeof e === 'string' ? e : 'Deu erro: ' + (e?.message || e); }).then(() => { j.fim = true; anota(j.res); tvEm = 0; });
+  return { job: j };
+}
+const ultima = s => String(s).trim().split('\n').pop().replace(/^\d\d\/\d\d \d\d:\d\d /, '');
+async function trocaVersao(v, diz) {
+  await leVersoes(); const x = vers.find(y => y.v === v); if (!x) throw 'Não achei essa versão.';
+  if (await tvConecta() !== 'ok') throw 'A TV está desligada ou não aceitou.';
+  if (v === vers[0].v) { diz(`Instalando a ${v}...`); const r = await roda('bash', [path.join(CASA, 'ponte.sh'), 'agora', 'pedido'], 900000); if (!r.ok) throw ultima(r.so + r.se) || 'Não consegui instalar.'; return ultima(r.so); }
+  const trava = path.join(PONTE, 'trava'); if (le(trava)) { const p = le(trava); if (fs.existsSync(`/proc/${p}`)) throw 'A ponte está instalando agora. Tenta daqui a pouco.'; }
+  fs.writeFileSync(trava, String(process.pid)); const apk = path.join(DIR, 'lumen.apk');
+  try {
+    diz(`Baixando a ${v}...`); const b = await roda('curl', ['-fsSL', '-m', '600', '-o', apk, x.url], 620000); if (!b.ok) throw 'Não consegui baixar essa versão.';
+    if (crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex') !== x.sha) throw 'O arquivo veio com defeito. Não instalei.';
+    diz(`Instalando a ${v}...`); const segura = path.join(PONTE, 'segura'), antes = le(segura); fs.writeFileSync(segura, vers[0].v);
+    const r = await adb(['install', '-r', '-d', apk], 300000), s = String(r.so) + r.se;
+    if (!/Success/.test(s)) { antes ? fs.writeFileSync(segura, antes) : fs.rmSync(segura, { force: true }); throw /DOWNGRADE/.test(s) ? 'A TV não deixa voltar versão sem apagar o Lumen e os seus dados. Não mexi em nada.' : 'A TV recusou: ' + ultima(s).slice(0, 160); }
+    fs.writeFileSync(path.join(PONTE, 'instalada'), v); return `Lumen ${v} na TV. A ponte não vai trocar até você pedir.`;
+  } finally { fs.rmSync(apk, { force: true }); fs.rmSync(trava, { force: true }); }
+}
+async function tudoCerto(diz) {
+  const r = [], p = (ok, t, d, a) => r.push({ ok, t, d, a });
+  diz('Olhando a internet...'); versEm = 0; const l = await leVersoes(true), net1 = versEm > Date.now() - 60000 && l.length > 0;
+  p(net1, 'Internet', net1 ? 'O Moto chega no GitHub' : 'O Moto não chegou no GitHub. Confere o Wi-Fi dele.');
+  diz('Olhando a TV...'); const t = await leTv(true);
+  p(t.estado === 'ok', 'TV', { ok: t.acesa ? 'Ligada e conectada' : 'Em espera, mas conectada', fora: 'Desligada da rede ou com outro IP', recusou: 'Não autorizou o Moto. Olha a TV e aceita o aviso.', semip: 'O Moto ainda não sabe qual é a TV' }[t.estado], t.estado === 'ok' ? null : 'achar');
+  if (t.estado === 'ok') { const nova = l[0] && t.lumen === l[0].v, seg = l[0] && le(path.join(PONTE, 'segura')) === l[0].v; p(!!t.lumen && (nova || seg || !l[0]), 'Lumen', t.lumen ? (nova ? `Na mais nova, ${t.lumen}` : `Está na ${t.lumen}${l[0] ? ', a mais nova é ' + l[0].v : ''}${seg ? ' (você escolheu assim)' : ''}`) : 'Não achei o Lumen na TV', t.lumen && (nova || seg || !l[0]) ? null : 'instalar'); }
+  const m = await leMoto(); p(m.ponte, 'Ponte', m.ponte ? 'Ligada' : 'Está parada', m.ponte ? null : 'ponte');
+  p(m.livre > 2e9, 'Espaço', `${(m.livre / 1e9).toFixed(0)} GB livres`);
+  if (m.bat) { const mal = m.bat.t >= 45 || (m.bat.p < 20 && !m.bat.carga); p(!mal, 'Bateria', m.bat.t >= 45 ? `${m.bat.t} °C, quente demais. Tira da tomada.` : `${m.bat.p}%, ${m.bat.t} °C${m.bat.carga ? ', carregando' : ''}`); }
+  else p(false, 'Bateria', 'Sem leitura. Falta o app Termux:API no Moto.');
+  conf.exame = { em: Date.now(), r }; guarda(); const ruins = r.filter(x => !x.ok).length; return ruins ? `${ruins} ${ruins > 1 ? 'coisas precisam' : 'coisa precisa'} de atenção` : 'Tudo certo';
+}
+
+// ---------- timer da TV ----------
+async function dormeTv() { if (await tvConecta() !== 'ok') return false; await adb(['shell', 'input keyevent 223'], 8000); tvEm = 0; return true; }
+setInterval(async () => { if (conf.timer && Date.now() >= conf.timer) { conf.timer = 0; guarda(); const t = await leTv(true); if (t.estado === 'ok' && t.acesa) { await dormeTv(); anota('TV desligada pelo timer'); } } }, 5000).unref?.();
+
+// ---------- terminal ----------
+let pasta = CASA;
+const terminal = cmd => new Promise(r => {
+  const s = spawn('bash', ['-c', `cd "$HD_PASTA" 2>/dev/null; eval "$HD_CMD"; c=$?; printf '\\n${SEP}%s' "$PWD"; exit $c`], { env: { ...process.env, HD_PASTA: pasta, HD_CMD: cmd, TERM: 'dumb' }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let o = '', fim = false; const junta = d => { if (o.length < 60000) o += d; }; s.stdout.on('data', junta); s.stderr.on('data', junta);
+  const acaba = extra => { if (fim) return; fim = true; clearTimeout(t); const i = o.lastIndexOf('\n' + SEP); if (i >= 0) { const p = o.slice(i + 1 + SEP.length).split('\n')[0]; if (p) pasta = p; o = o.slice(0, i); } r({ saida: o.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trimEnd().slice(-30000) + extra, pasta: pasta.replace(CASA, '~') }); };
+  const t = setTimeout(() => { try { process.kill(-s.pid, 'SIGKILL'); } catch {} acaba('\n[parei depois de 60 segundos]'); }, 60000);
+  s.on('error', e => { o += e.message; acaba(''); }); s.on('close', () => acaba('')); s.on('exit', () => setTimeout(() => acaba(''), 400));
+});
+
+// ---------- acoes ----------
+const TECLA = { cima: 19, baixo: 20, esquerda: 21, direita: 22, ok: 23, voltar: 4, inicio: 3, menu: 82, mais: 24, menos: 25, mudo: 164, toca: 85, recua: 89, avanca: 90, proximo: 87, anterior: 88 };
+const precisaTv = async () => { const e = await tvConecta(); if (e !== 'ok') throw e === 'recusou' ? 'A TV não autorizou o Moto. Olha a TV e aceita o aviso.' : 'A TV não respondeu. Ela pode estar desligada.'; };
+const DA_TV = {
+  tecla: async b => { const k = TECLA[b.t]; if (!k) throw 'Tecla desconhecida'; if (!shell || Date.now() - tvEm > 60000) await precisaTv(); manda('input keyevent ' + k); return {}; },
+  escreve: async b => { const t = String(b.t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').slice(0, 200); if (!t.trim()) throw 'Escreve alguma coisa'; await precisaTv(); await adb(['shell', `input text '${t.replace(/'/g, `'\\''`).replace(/ /g, '%s')}'`], 15000); return {}; },
+  energia: async b => {
+    if (!b.liga) { if (!await dormeTv()) throw 'A TV já não responde. Deve estar desligada.'; conf.timer = 0; guarda(); anota('TV desligada'); return { msg: 'TV desligada' }; }
+    let e = await tvConecta(); if (e !== 'ok') { if (!conf.macs.length) throw 'A TV sumiu da rede. Liga no controle uma vez.'; for (let i = 0; i < 6 && e !== 'ok'; i++) { acordaPelaRede(); await espera(2000); e = await tvConecta(); } }
+    if (e !== 'ok') throw 'Não consegui acordar a TV pela rede. Liga no controle.'; await adb(['shell', 'input keyevent 224'], 8000); tvEm = 0; anota('TV ligada'); return { msg: 'TV ligada' };
+  },
+  timer: async b => { const m = +b.min; if (!(m >= 0 && m <= 600)) throw 'Tempo inválido'; conf.timer = m ? Date.now() + m * 60000 : 0; guarda(); return { msg: m ? `A TV desliga em ${m} min` : 'Timer desligado' }; },
+  apps: async () => { await precisaTv(); const { so } = await adb(['shell', 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER'], 12000); const ids = [...new Set([...String(so).matchAll(/^\s*([\w.]+)\/[\w.$]+\s*$/gm)].map(m => m[1]))]; conf.apps = ids.map(id => ({ id, nome: nome(id) })).sort((a, b) => (b.id === APP) - (a.id === APP) || (!!NOMES[b.id]) - (!!NOMES[a.id]) || a.nome.localeCompare(b.nome)); guarda(); return { apps: conf.apps }; },
+  abre: async b => { const a = (conf.apps || []).find(x => x.id === b.id); if (!a) throw 'Não achei esse app na TV'; await precisaTv(); await adb(['shell', `input keyevent 224; monkey -p ${a.id} -c android.intent.category.LEANBACK_LAUNCHER 1`], 15000); tvEm = 0; return { msg: `Abrindo ${a.nome}` }; },
+};
+const DO_DONO = {
+  boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
+  exame: async () => tarefa('Conferindo...', tudoCerto),
+  versao: async b => tarefa('Preparando...', d => trocaVersao(String(b.v), d)),
+  depois: async b => { const v = String(b.v); if (!vers.some(x => x.v === v)) throw 'Versão desconhecida'; conf.adiou = v; guarda(); return { msg: 'Combinado. Instalo quando você sair do Lumen.' }; },
+  achar: async () => tarefa('Procurando a TV na rede...', async () => { const r = await roda('bash', [path.join(CASA, 'ponte.sh'), 'achar'], 120000); if (!r.ok) throw ultima(r.so) || 'Não achei a TV'; return ultima(r.so); }),
+  ponte: async () => tarefa('Reiniciando a ponte...', async () => { await roda('bash', [path.join(CASA, 'ponte.sh'), 'parar']); const s = fs.openSync(path.join(CASA, 'ponte.log'), 'a'); spawn('bash', [path.join(CASA, 'ponte.sh'), 'ligar'], { detached: true, stdio: ['ignore', s, s] }).unref(); fs.closeSync(s); await espera(1500); if (!ponteViva()) throw 'A ponte não ligou. Olha o registro dela.'; return 'Ponte ligada'; }),
+  melhorar: async () => tarefa('Atualizando o HomeDesk...', async () => { const r = await roda('bash', [path.join(AQUI, 'homedesk.sh'), 'baixar'], 180000); if (!r.ok) throw ultima(r.so + r.se) || 'Não consegui atualizar'; setTimeout(() => process.exit(0), 2500); return ultima(r.so); }),
+};
+async function estado(papel) {
+  const t = await leTv(), base = { papel, tv: t, timer: conf.timer || 0, apps: conf.apps || [], agora: Date.now() };
+  if (papel !== 'dono') return base;
+  const l = await leVersoes(), nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
+  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~') };
+}
+
+// ---------- porta de entrada ----------
+const daqui = ip => { ip = ip.replace(/^::ffff:/, ''); return ip === '::1' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip) || /^f[cde]/i.test(ip); };
+const erros = new Map();
+const freio = ip => { const e = erros.get(ip); return e && e.n >= 5 && Date.now() < e.ate ? Math.ceil((e.ate - Date.now()) / 1000) : 0; };
+const papelDe = q => { const t = (q.headers.cookie || '').match(/(?:^|; )hd=([0-9a-f]{64})/); const s = t && conf.sessoes[hash(t[1])]; return s && s.ate > Date.now() ? s.papel : null; };
+const corpo = q => new Promise((ok, no) => { let s = ''; q.on('data', d => { s += d; if (s.length > 20000) { no('Grande demais'); q.destroy(); } }); q.on('end', () => { try { ok(JSON.parse(s || '{}') || {}); } catch { no('Pedido inválido'); } }); q.on('error', no); });
+const ARQ = { '/': ['tela.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/icone.png': ['icone.png', 'image/png'], '/manifest.json': ['manifest.json', 'application/manifest+json'] };
+const srv = http.createServer(async (q, r) => {
+  const manda2 = (c, o, h = {}) => { r.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store', ...h }); r.end(JSON.stringify(o)); };
+  try {
+    r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('x-frame-options', 'DENY'); r.setHeader('referrer-policy', 'no-referrer');
+    r.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    const ip = q.socket.remoteAddress || '', host = (q.headers.host || '').replace(/:\d+$/, ''), url = (q.url || '/').split('?')[0];
+    if (!daqui(ip) || !(host === 'localhost' || (net.isIP(host) && daqui(host)))) return manda2(403, { erro: 'Só funciona no Wi-Fi de casa' });
+    if (q.method === 'GET' && ARQ[url]) { const [f, t] = ARQ[url]; const d = fs.readFileSync(path.join(AQUI, f)); r.writeHead(200, { 'content-type': t, 'cache-control': 'no-cache' }); return r.end(d); }
+    if (!url.startsWith('/api/')) return manda2(404, { erro: 'Não existe' });
+    if (q.headers['x-homedesk'] !== '1') return manda2(403, { erro: 'Pedido recusado' }); // outro site nao consegue mandar este cabecalho
+    if (url === '/api/entrar' && q.method === 'POST') {
+      const f = freio(ip); if (f) return manda2(429, { erro: `Muitas tentativas. Espera ${f} segundos.` });
+      const s = String((await corpo(q)).senha || '').slice(0, 200), papel = confere(s, conf.dono) ? 'dono' : confere(s, conf.tv) ? 'tv' : null;
+      if (!papel) { const e = erros.get(ip) || { n: 0 }; e.n++; e.ate = Date.now() + 60000 * Math.max(1, e.n - 4); erros.set(ip, e); return manda2(401, { erro: 'Senha errada' }); }
+      erros.delete(ip); const t = crypto.randomBytes(32).toString('hex'); for (const k in conf.sessoes) if (conf.sessoes[k].ate < Date.now()) delete conf.sessoes[k];
+      conf.sessoes[hash(t)] = { papel, ate: Date.now() + 180 * 864e5 }; guarda(); return manda2(200, { papel }, { 'set-cookie': `hd=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${180 * 86400}` });
+    }
+    const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
+    if (url === '/api/estado') return manda2(200, await estado(papel));
+    if (url === '/api/tela') { await precisaTv(); const p = await adb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 1000 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'A TV não mandou a imagem'; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }
+    if (q.method !== 'POST') return manda2(405, { erro: 'Use POST' });
+    const b = await corpo(q);
+    if (url === '/api/sair') { const t = (q.headers.cookie || '').match(/hd=([0-9a-f]{64})/); if (t) delete conf.sessoes[hash(t[1])]; guarda(); return manda2(200, {}, { 'set-cookie': 'hd=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }); }
+    if (url === '/api/terminal') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono usa o terminal' }); const c = String(b.cmd || '').slice(0, 4000); if (!c.trim()) throw 'Digita um comando'; return manda2(200, await terminal(c)); }
+    if (url === '/api/acao') { const f = Object.hasOwn(DA_TV, b.a) ? DA_TV[b.a] : papel === 'dono' && Object.hasOwn(DO_DONO, b.a) ? DO_DONO[b.a] : null; if (!f) return manda2(403, { erro: 'Isso não está liberado para você' }); return manda2(200, await f(b)); }
+    manda2(404, { erro: 'Não existe' });
+  } catch (e) { if (typeof e !== 'string') console.error(e); if (!r.headersSent) manda2(400, { erro: typeof e === 'string' ? e : 'Deu um erro aqui no Moto' }); else r.end(); }
+});
+if (!conf.dono) { console.log('Falta criar a senha: node servidor.js senha'); process.exit(3); }
+srv.on('error', e => { console.log('Nao consegui ligar: ' + e.message); process.exit(4); });
+srv.listen(PORTA, '0.0.0.0', () => { fs.writeFileSync(path.join(DIR, 'pid'), String(process.pid)); console.log(`${new Date().toLocaleString('pt-BR')} HomeDesk ${VERSAO} ligado na porta ${PORTA}`); });
