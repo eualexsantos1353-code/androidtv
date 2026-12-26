@@ -1,3 +1,4 @@
+#include "core/moto.h"
 #include "core/organize.h"
 #include "core/store.h"
 #include "core/releases.h"
@@ -175,6 +176,7 @@ static void board_cw_row(Board *b, const KeptRow *kp, int nk) {
   ItemList cw; if (lib_cw_items(&cw) > 0) { Row *r = row_add(b, "Continue Watching", 1, 0); if (r) { r->items = cw; r->hidden = 0; } else itemlist_clear(&cw); } else { itemlist_clear(&cw); closing_row(b, kp, nk, "Continue Watching", 1, 0); }
   if (b->kind == 0) { ItemList fr; if (notify_fresh(&fr) > 0) { Row *r = row_add(b, "New episodes", 1, 0); if (r) { r->items = fr; r->hidden = 0; } else itemlist_clear(&fr); } else closing_row(b, kp, nk, "New episodes", 1, 0); } /* etapa-72: a series you were watching has a new one out */
   ItemList up; if (notify_upcoming(&up) > 0) { Row *r = row_add(b, "Upcoming episodes", 1, 0); if (r) { r->items = up; r->hidden = 0; } else itemlist_clear(&up); } else closing_row(b, kp, nk, "Upcoming episodes", 1, 0); /* the library's series airing in the next two weeks */
+  if (b->kind == 0) { ItemList ml; if (moto_items(&ml) > 0) { Row *r = row_add(b, "On the Moto", 1, 0); if (r) { r->items = ml; r->hidden = 0; } else itemlist_clear(&ml); } else { itemlist_clear(&ml); closing_row(b, kp, nk, "On the Moto", 1, 0); } } /* etapa-131 */
   if (b->kind == 0) { ItemList wl; if (later_items(&wl) > 0) { Row *r = row_add(b, "Watch later", 0, 0); if (r) { r->items = wl; r->hidden = 0; } else itemlist_clear(&wl); } else closing_row(b, kp, nk, "Watch later", 0, 0); } /* etapa-72 */
   if (b->kind == 0) board_roleta_row(b);
   if (b->kind == 0) { ItemList fy; char ft[64]; if (foryou_items(&fy, ft, sizeof ft) > 0) { /* etapa-124: the pick of the day (as the phone's): one of For you, the same all day, a wide card of its own */

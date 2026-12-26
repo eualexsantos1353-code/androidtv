@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.6.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.7.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -84,19 +84,19 @@ function leTv(novo) {
   return tvIndo ||= (async () => {
     const estado = await tvConecta(), n = { estado, ip: tvIp() };
     if (estado === 'ok') {
-      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`].join(`; echo ${SEP}; `)], 9000);
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
       n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null;
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
       n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
       let pk = '', cur = null; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120) }; } }
-      leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0);
+      lePedidos(p[8]).catch(() => {}); leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0);
       const macs = [...(p[5] || '').matchAll(/link\/ether ([0-9a-f:]{17})/g)].map(m => m[1]).filter(m => m !== '02:00:00:00:00:00');
       if (macs.length && macs.join() !== conf.macs.join()) { conf.macs = macs; guarda(); }
       if (n.toca && !n.toca.toca && n.toca.id !== n.app?.id) n.toca = null; // pausado noutro app nao interessa
       if (n.lumen) fs.writeFileSync(path.join(PONTE, 'instalada'), n.lumen);
     }
-    tv = n; tvEm = Date.now(); return n;
+    tv = n; tvEm = Date.now(); dizTv().catch(() => {}); return n;
   })().finally(() => { tvIndo = null; });
 }
 function acordaPelaRede() { // Wake-on-LAN: so funciona se a TV aceitar
@@ -176,6 +176,111 @@ const REDE = path.join(DIR, 'rede.json'); let rede = []; try { rede = JSON.parse
 const chamaTv = async () => { const ip = tvIp(); if (!ip) return; let on = await aberta(ip, 5555, 2500); if (!on && rede[0]?.on) { await espera(8000); on = await aberta(ip, 5555, 2500); } if (rede[0]?.on !== on) { rede.unshift({ em: Date.now(), on }); rede = rede.slice(0, 30); try { fs.writeFileSync(REDE, JSON.stringify(rede)); } catch {} } };
 setInterval(() => chamaTv().catch(() => {}), 60000); setTimeout(() => chamaTv().catch(() => {}), 3000);
 
+
+// ---------- episodios guardados no Moto ----------
+// O Lumen da TV deixa os pedidos na pasta dele; o Moto pega por adb, baixa com o curl e escreve em moto.json o que tem.
+const VID = path.join(CASA, 'homedesk-videos'), BXA = path.join(DIR, 'baixas.json'), LUM = `/sdcard/Android/data/${APP}/files`;
+fs.mkdirSync(VID, { recursive: true, mode: 0o700 });
+let bx = { itens: [], cfg: {}, segue: {}, feitos: [] }; try { bx = { ...bx, ...JSON.parse(fs.readFileSync(BXA, 'utf8')) }; } catch {}
+bx.cfg = { max: 6, maxf: 15, madruga: false, visto: 'pergunta', pausa: false, ...bx.cfg };
+const guardaBx = () => { try { fs.writeFileSync(BXA + '.t', JSON.stringify(bx), { mode: 0o600 }); fs.renameSync(BXA + '.t', BXA); } catch (e) { console.error('baixas: ' + e.message); } };
+const arqDe = x => path.join(VID, x.k + (x.ext || '')), parteDe = x => path.join(VID, x.k + '.parte'), tamDe = f => { try { return fs.statSync(f).size; } catch { return 0; } }, some = x => { for (const f of [arqDe(x), parteDe(x), parteDe(x) + '.cab']) fs.rmSync(f, { force: true }); };
+let cur = null, bxMsg = '', bxRodando = false; // cur: { x, p (processo), ini, em, bytes, vel }
+// curl que ficou de uma vez anterior do servidor (atualizacao, queda): encerra antes de comecar
+if (bx.pid) { try { if (fs.readFileSync(`/proc/${bx.pid}/cmdline`, 'utf8').includes('HomeDesk-baixa')) process.kill(bx.pid); } catch {} bx.pid = 0; }
+for (const x of bx.itens) { if (x.st === 'baixando') x.st = 'fila'; if (x.st === 'pronto' && !tamDe(arqDe(x))) { x.st = 'link'; x.msg = 'O arquivo sumiu'; } }
+for (const f of fs.readdirSync(VID)) if (!bx.itens.some(x => f.startsWith(x.k))) fs.rmSync(path.join(VID, f), { force: true }); guardaBx();
+const some1 = (v, n) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, n) : '';
+function pedido(b) {
+  const vid = some1(b.vid, 160); if (!vid) return; const x = bx.itens.find(i => i.vid === vid);
+  if (b.a === 'visto') { if (x && !x.visto) { x.visto = Date.now(); guardaBx(); } return; }
+  if (b.a !== 'baixa') return; const url = String(b.url || ''); if (!/^https?:\/\/[^\s"\\]+$/i.test(url) || url.length > 4096 || /^https?:\/\/(127\.|localhost|\[::1\])/i.test(url)) return;
+  if (x && ['pronto', 'baixando'].includes(x.st)) return;
+  const n = { url, hdrs: String(b.hdrs || '').split('\n').map(l => l.trim()).filter(l => /^[A-Za-z0-9-]+: [^\r\n]{1,480}$/.test(l)).slice(0, 12), arq: some1(b.arq, 250), tit: some1(b.tit, 400), hash: some1(b.hash, 40), tam: +b.tam > 0 ? +b.tam : 0, st: 'fila', msg: '', tent: 0, espera: 0 };
+  if (x) { fs.rmSync(parteDe(x), { force: true }); Object.assign(x, n, { total: 0 }); }
+  else { if (bx.itens.length >= 200) return; bx.itens.push({ k: crypto.randomBytes(16).toString('hex'), id: some1(b.id, 128), vid, tipo: b.tipo === 'movie' ? 'movie' : some1(b.tipo, 16), nome: some1(b.nome, 160) || vid, t: Number.isInteger(b.t) ? b.t : -1, e: Number.isInteger(b.e) ? b.e : -1, ep: some1(b.ep, 200), poster: some1(b.poster, 500), arte: some1(b.arte, 500), em: Date.now(), links: 0, total: 0, visto: 0, servido: 0, ...n }); anota(`Vai baixar ${some1(b.nome, 60)}${se(+b.t, +b.e) ? ' ' + se(+b.t, +b.e) : ''}`); }
+  guardaBx(); setTimeout(giraBx, 50);
+}
+async function lePedidos(bruto) {
+  const l = String(bruto || '').split('@@ped@@').slice(1), nomes = []; for (const q of l) { const i = q.indexOf('\n'), nome = q.slice(0, i).trim(); if (!/^\d+-\d+\.json$/.test(nome)) continue; nomes.push(nome); if (bx.feitos.includes(nome)) continue; let j; try { j = JSON.parse(q.slice(i + 1)); } catch { nomes.pop(); continue; } bx.feitos.push(nome); bx.feitos = bx.feitos.slice(-100); guardaBx(); pedido(j); }
+  if (nomes.length) await adb(['shell', `cd ${LUM}/pedidos && rm -f ${nomes.join(' ')}`], 8000);
+}
+const EXT = f => { const b = Buffer.alloc(200); let h; try { h = fs.openSync(f, 'r'); fs.readSync(h, b, 0, 200, 0); } catch { return ''; } finally { if (h !== undefined) fs.closeSync(h); } return b.readUInt32BE(0) === 0x1a45dfa3 ? '.mkv' : b.toString('latin1', 4, 8) === 'ftyp' ? '.mp4' : b.toString('latin1', 0, 4) === 'RIFF' ? '.avi' : b[0] === 0x47 && b[188] === 0x47 ? '.ts' : ''; };
+const madrugada = () => { const h = new Date().getHours(); return h >= 1 && h < 7; };
+let quente = false, fraca = false;
+async function impede(x) { // por que nao pode baixar agora
+  const m = await leMoto(), b = m.bat; if (b) { quente = b.t >= (quente ? 39.5 : 43); fraca = !b.carga && b.p <= (fraca ? 30 : 20); } else quente = fraca = false;
+  if (bx.cfg.pausa) return 'Pausado por você'; if (quente) return `Esfriando o Moto, ${String(b.t).replace('.', ',')} °C`; if (fraca) return `Bateria em ${b.p}%, esperando a tomada`; if (bx.cfg.madruga && !madrugada()) return 'Esperando a madrugada';
+  const falta = Math.max(0, (x.total || x.tam || 4e9) - tamDe(parteDe(x))); if (m.livre && m.livre < falta + 6e9) return 'Sem espaço no Moto'; return '';
+}
+function giraBx() { if (bxRodando) return; bxRodando = true; passoBx().catch(e => console.error('baixas: ' + (e?.message || e))).finally(() => { bxRodando = false; }); }
+async function passoBx() {
+  for (const x of bx.itens.filter(i => i.visto && bx.cfg.visto === 'apaga' && Date.now() - Math.max(i.visto, i.servido || 0) > 30 * 60000)) { some(x); bx.itens = bx.itens.filter(i => i !== x); anota(`Apagou ${x.nome}${se(x.t, x.e) ? ' ' + se(x.t, x.e) : ''}, você já viu`); guardaBx(); }
+  if (cur) { const n = tamDe(parteDe(cur.x)), ag = Date.now(), s = (ag - cur.em) / 1000; if (s > 1) { const v = Math.max(0, n - cur.bytes) / s; cur.vel = cur.vel ? cur.vel * .7 + v * .3 : v; cur.bytes = n; cur.em = ag; } if (!cur.x.total) leCab(cur.x, cur.ini); const m = await impede(cur.x); if (m && cur) { cur.para = m; cur.p.kill(); } return; }
+  const x = bx.itens.find(i => i.st === 'fila' && (i.espera || 0) < Date.now()); if (!x) { bxMsg = ''; return; } bxMsg = await impede(x); if (bxMsg || !bx.itens.includes(x)) return; baixa(x);
+}
+function leCab(x, ini) { const c = le(parteDe(x) + '.cab').split(/\r?\n\r?\n/).filter(h => /^HTTP\//.test(h)).pop() || '', r = c.match(/^content-range:.*\/(\d+)/im), t = c.match(/^content-length: *(\d+)/im), ok = /^HTTP\/\S+ 20[06]/.test(c); if (!ok) return; if (r) x.total = +r[1]; else if (t) x.total = +t[1] + (/ 206/.test(c.split('\n')[0]) ? ini : 0); }
+function baixa(x) {
+  const f = parteDe(x), ini = tamDe(f), q = s => '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'; fs.rmSync(f + '.cab', { force: true });
+  const cfg = [`url = ${q(x.url)}`, `output = ${q(f)}`, `dump-header = ${q(f + '.cab')}`, 'location', 'fail', 'silent', 'show-error', 'globoff', 'proto = "=http,https"', 'proto-redir = "=http,https"', 'max-redirs = 8', 'connect-timeout = 30', 'speed-time = 45', 'speed-limit = 3000', ...(ini ? ['continue-at = "-"'] : []), 'write-out = "%{http_code} %{content_type}"', ...x.hdrs.map(h => `header = ${q(h)}`)].join('\n');
+  const p = spawn('curl', ['-A', 'HomeDesk-baixa', '-K', '-'], { stdio: ['pipe', 'pipe', 'pipe'] }); let so = '', er = ''; p.stdout.on('data', d => { so = (so + d).slice(-400); }); p.stderr.on('data', d => { er = (er + d).slice(-400); }); p.stdin.on('error', () => {}); p.stdin.end(cfg + '\n');
+  cur = { x, p, ini, em: Date.now(), bytes: ini, vel: 0, para: '' }; x.st = 'baixando'; x.msg = ''; bx.pid = p.pid || 0; guardaBx();
+  let fim = false; const acaba = cod => { if (fim) return; fim = true; const c = cur; cur = null; bx.pid = 0; if (!bx.itens.includes(x)) { some(x); guardaBx(); return giraBx(); } leCab(x, ini); const n = tamDe(f), http = +so.split(' ')[0] || 0; fs.rmSync(f + '.cab', { force: true });
+    if (c.para) { x.st = 'fila'; bxMsg = c.para; }
+    else if ((cod === 0 && (!x.total || n >= x.total)) || (http === 416 && x.total && n === x.total)) acabou(x, f, n);
+    else if (cod === 33 || http === 416) { fs.rmSync(f, { force: true }); x.total = 0; tenta(x, 'O site não deixa continuar de onde parou'); }
+    else if (http >= 400 && http < 500 && http !== 408 && http !== 429) semLink(x, http === 404 || http === 410 || http === 403 ? 'O link venceu' : 'O site recusou o link');
+    else tenta(x, cod === 'x' ? 'Faltou o curl no Moto' : cod === 23 ? 'Sem espaço para gravar' : 'A internet falhou');
+    guardaBx(); setTimeout(giraBx, 300); };
+  p.on('error', () => acaba('x')); p.on('close', acaba);
+}
+const tenta = (x, m) => { x.tent = (x.tent || 0) + 1; if (x.tent > 12) { x.st = 'erro'; x.msg = m; anota(`Não consegui baixar ${x.nome}: ${m.toLowerCase()}`); } else { x.st = 'fila'; x.msg = m + ', vai tentar de novo'; x.espera = Date.now() + Math.min(600, 10 * 2 ** (x.tent - 1)) * 1000; } };
+const semLink = (x, m) => { fs.rmSync(parteDe(x), { force: true }); x.total = 0; x.links = (x.links || 0) + 1; if (x.links > 3) { x.st = 'erro'; x.msg = m + ' e o Lumen não achou outro'; anota(`Não consegui baixar ${x.nome}: ${m.toLowerCase()}`); } else { x.st = 'link'; x.msg = m + '. O Lumen vai procurar outro'; } };
+function acabou(x, f, n) {
+  const ext = EXT(f); if (!ext || n < 30e6 && !process.env.HD_TESTE || (x.tam && n < x.tam * .5)) return semLink(x, ext ? 'O link trouxe um vídeo menor que o certo' : 'O link não era um vídeo');
+  x.ext = ext; fs.renameSync(f, arqDe(x)); x.total = n; x.st = 'pronto'; x.msg = ''; x.tent = 0; x.fim = Date.now(); x.url = ''; x.hdrs = []; anota(`${x.nome}${se(x.t, x.e) ? ' ' + se(x.t, x.e) : ''} está no Moto`); if (rede[0]?.on) setTimeout(() => leTv(true).catch(() => {}), 200); // a TV ja fica sabendo
+}
+setInterval(giraBx, 4000); setTimeout(giraBx, 2000);
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { try { cur?.p.kill(); } catch {} process.exit(0); });
+
+// ---- o que a TV fica sabendo ----
+let meuIp = '', dito = '', ditoEm = 0, dizendo = false;
+const achaMeuIp = () => new Promise(r => { const s = net.connect({ host: tvIp(), port: 5555 }); const f = v => { s.destroy(); r(v); }; s.setTimeout(3000, () => f('')); s.on('connect', () => f(String(s.localAddress || '').replace(/^::ffff:/, ''))); s.on('error', () => f('')); });
+const pct = x => x.st === 'pronto' ? 100 : x.total ? Math.min(99, Math.floor(tamDe(parteDe(x)) / x.total * 100)) : 0;
+async function dizTv() { // so escreve por cima do arquivo que o proprio Lumen criou: assim continua sendo dele
+  if (dizendo || tv.estado !== 'ok' || !tv.acesa) { if (tv.estado !== 'ok') dito = ''; return; } dizendo = true;
+  try {
+    meuIp = await achaMeuIp() || meuIp; if (!meuIp) return; const itens = bx.itens.map(x => ({ id: x.id, vid: x.vid, tipo: x.tipo, nome: x.nome, t: x.t, e: x.e, ep: x.ep, poster: x.poster, arte: x.arte, st: x.st, p: Math.floor(pct(x) / 3) * 3, visto: !!x.visto, ...(x.st === 'pronto' && { url: `http://${process.env.HD_IP || meuIp}:${PORTA}/v/${x.k}/video${x.ext}`, arq: x.arq, tit: x.tit, hash: x.hash, tam: x.total }) }));
+    const s = JSON.stringify({ v: 1, max: bx.cfg.max, maxf: bx.cfg.maxf, segue: bx.segue, itens }); if (s === dito && Date.now() - ditoEm < 240000) return;
+    const ok = await new Promise(r => { const p = spawn('adb', ['-s', tvId(), 'shell', `[ -f ${LUM}/moto.json ] && cat > ${LUM}/moto.json && echo foi`], { stdio: ['pipe', 'pipe', 'ignore'] }); let o = ''; const t = setTimeout(() => p.kill(), 12000); p.stdout.on('data', d => { o += d; }); p.stdin.on('error', () => {}); p.on('error', () => r(false)); p.on('close', () => { clearTimeout(t); r(/foi/.test(o)); }); p.stdin.end(s); });
+    if (ok) { dito = s; ditoEm = Date.now(); }
+  } finally { dizendo = false; }
+}
+// Mesmo com o painel fechado, olha a TV de tempos em tempos: e assim que os pedidos do Lumen chegam.
+let olhouTv = 0; setInterval(() => { if (!rede[0]?.on) return; const cada = tv.acesa === false ? 60000 : 12000; if (Date.now() - Math.max(tvEm, olhouTv) < cada) return; olhouTv = Date.now(); leTv().catch(() => {}); }, 3000);
+
+const bxInfo = () => ({ cfg: bx.cfg, segue: bx.segue, msg: bxMsg, uso: bx.itens.reduce((s, x) => s + (x.st === 'pronto' ? x.total : tamDe(parteDe(x))), 0), itens: bx.itens.map(x => ({ k: x.k, id: x.id, tipo: x.tipo, nome: x.nome, sub: [x.tipo === 'movie' ? 'Filme' : se(x.t, x.e), x.ep].filter(Boolean).join(' · '), arte: arte(x.poster), st: x.st, msg: x.msg, p: pct(x), total: x.total || x.tam || 0, visto: !!x.visto, vel: cur?.x === x ? Math.round(cur.vel) : 0 })) });
+const bxPainel = () => { const p = bx.itens.filter(x => x.st === 'pronto' && !x.visto), f = bx.itens.filter(x => x.st === 'fila' || x.st === 'baixando' || x.st === 'link'); return { prontos: p.length, ult: p.at(-1) ? { nome: p.at(-1).nome, sub: se(p.at(-1).t, p.at(-1).e), arte: arte(p.at(-1).poster) } : null, fila: f.length, msg: cur ? '' : bxMsg, agora: cur ? { nome: cur.x.nome, sub: se(cur.x.t, cur.x.e), p: pct(cur.x), resta: cur.vel > 1e4 && cur.x.total ? Math.round((cur.x.total - cur.bytes) / cur.vel / 60) : 0 } : null }; };
+function mexeBx(b) {
+  const x = bx.itens.find(i => i.k === b.k), op = b.op;
+  if (op === 'cfg') { const m = b.muda || {}; for (const k of ['madruga', 'pausa']) if (typeof m[k] === 'boolean') bx.cfg[k] = m[k]; if (['pergunta', 'apaga', 'guarda'].includes(m.visto)) bx.cfg.visto = m.visto; for (const [k, l] of [['max', [2, 4, 6, 10, 20]], ['maxf', [5, 10, 15, 30, 60]]]) if (l.includes(m[k])) bx.cfg[k] = m[k]; }
+  else if (op === 'segue') { const id = some1(b.id, 128), n = +b.n; if (!bx.itens.some(i => i.id === id) && n) throw 'Não achei essa série'; if (n >= 1 && n <= 5) bx.segue[id] = Math.round(n); else delete bx.segue[id]; }
+  else if (op === 'vistos') { const l = bx.itens.filter(i => i.visto && i.st === 'pronto'); l.forEach(some); bx.itens = bx.itens.filter(i => !l.includes(i)); guardaBx(); return { msg: l.length === 1 ? 'Apagado' : `${l.length} apagados`, bx: bxInfo() }; }
+  else if (!x) throw 'Esse já não está na lista';
+  else if (op === 'apaga') { if (cur?.x === x) cur.p.kill(); some(x); bx.itens = bx.itens.filter(i => i !== x); }
+  else if (op === 'primeiro') { bx.itens = [x, ...bx.itens.filter(i => i !== x)]; x.espera = 0; if (cur && cur.x !== x && x.st === 'fila') { cur.para = 'Trocando a ordem'; cur.p.kill(); } }
+  else if (op === 'tenta') { x.tent = x.links = x.espera = 0; x.msg = ''; x.st = x.url ? 'fila' : 'link'; }
+  else throw 'Não conheço esse comando';
+  guardaBx(); setTimeout(giraBx, 50); return { bx: bxInfo() };
+}
+function serve(q, r, url) { // o video para o player da TV, com pedaços (Range)
+  const m = url.match(/^\/v\/([0-9a-f]{32})\/video\.(mkv|mp4|avi|ts)$/), x = m && bx.itens.find(i => i.k === m[1] && i.st === 'pronto' && i.ext === '.' + m[2]), f = x && arqDe(x), n = f ? tamDe(f) : 0; if (!n || !['GET', 'HEAD'].includes(q.method)) { r.writeHead(404); return r.end(); }
+  const h = { 'content-type': { mkv: 'video/x-matroska', mp4: 'video/mp4', avi: 'video/x-msvideo', ts: 'video/mp2t' }[m[2]], 'accept-ranges': 'bytes', 'cache-control': 'no-store' }, g = (q.headers.range || '').match(/^bytes=(\d*)-(\d*)$/); let a = 0, b = n - 1, c = 200;
+  if (g && (g[1] || g[2])) { if (g[1]) { a = +g[1]; if (g[2]) b = Math.min(b, +g[2]); } else a = Math.max(0, n - +g[2]); if (a >= n || a > b) { r.writeHead(416, { 'content-range': `bytes */${n}` }); return r.end(); } c = 206; h['content-range'] = `bytes ${a}-${b}/${n}`; }
+  h['content-length'] = b - a + 1; r.writeHead(c, h); if (q.method === 'HEAD') return r.end(); x.servido = Date.now();
+  const s = fs.createReadStream(f, { start: a, end: b, highWaterMark: 1 << 20 }); s.on('error', () => r.destroy()); r.on('close', () => { x.servido = Date.now(); s.destroy(); }); s.pipe(r);
+}
+
 // ---------- tela do proprio Moto ----------
 // O Moto se liga nele mesmo pela Depuracao por Wi-Fi (127.0.0.1), pareada uma vez com o codigo do Android.
 let mPorta = 0, mIndo = null, pedeDepura = 0, mTam = null;
@@ -223,7 +328,7 @@ const terminal = cmd => new Promise(r => {
 
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
-const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
+const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
 const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
@@ -261,7 +366,7 @@ async function mudaPainel(b) {
   if (m.times) agendaEm = 0; delete c.paginas; delete c.meus; c.pgs = pgs; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
 const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
-const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), lances: lancesAgora(), continua: continua() });
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), lances: lancesAgora(), continua: continua(), bx: bxPainel() });
 
 // ---------- futebol ao vivo (placar publico da ESPN) ----------
 const ESPN = process.env.HD_ESPN || 'https://site.api.espn.com', ESCUDO = process.env.HD_ESCUDO || 'https://a.espncdn.com';
@@ -330,7 +435,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
+  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
 }
 
 // ---------- acoes ----------
@@ -352,7 +457,7 @@ const DA_TV = {
 };
 const DO_DONO = {
   painel: mudaPainel, pareia: mPareia, mexe: mMexe,
-  abrepainel: abrePainel, testalance: async b => testaLance(b),
+  abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
@@ -366,7 +471,7 @@ async function estado(papel) {
   const t = await leTv(), base = { papel, tv: t, timer: conf.timer || 0, apps: conf.apps || [], agora: Date.now() };
   if (papel !== 'dono') return base;
   const l = await leVersoes(), nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~'), painel: painelInfo(), mTela: { ok: !!conf.mTela?.ok }, rede: rede.slice(0, 8), abrir };
+  return { ...base, moto: await leMoto(), versoes: l.slice(0, 5).map(({ v, data, mb }) => ({ v, data, mb })), nova, adiou: conf.adiou === nova && !!nova, job, exame: conf.exame || null, reg: reg.slice(0, 12), ponteLog: le(path.join(CASA, 'ponte.log')).split('\n').slice(-12), pasta: pasta.replace(CASA, '~'), painel: painelInfo(), mTela: { ok: !!conf.mTela?.ok }, rede: rede.slice(0, 8), abrir, bx: bxInfo() };
 }
 
 // ---------- porta de entrada ----------
@@ -383,6 +488,7 @@ const srv = http.createServer(async (q, r) => {
     r.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     const ip = q.socket.remoteAddress || '', host = (q.headers.host || '').replace(/:\d+$/, ''), url = (q.url || '/').split('?')[0];
     if (!daqui(ip) || !(host === 'localhost' || (net.isIP(host) && daqui(host)))) return manda2(403, { erro: 'Só funciona no Wi-Fi de casa' });
+    if (url.startsWith('/v/')) return serve(q, r, url);
     if (url === '/api/oi') return manda2(200, { app: 'homedesk', id: conf.id, versao: VERSAO }); // o app usa para achar o Moto na rede
     if (q.method === 'GET' && ARQ[url]) { const [f, t] = ARQ[url]; const d = fs.readFileSync(path.join(AQUI, f)); r.writeHead(200, { 'content-type': t, 'cache-control': 'no-cache' }); return r.end(d); }
     if (!url.startsWith('/api/')) return manda2(404, { erro: 'Não existe' });
@@ -397,7 +503,7 @@ const srv = http.createServer(async (q, r) => {
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
-    if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})$/); if (z) visto = { em: Date.now(), w: +z[1], h: +z[2] }; return manda2(200, await painelDados(papel)); }
+    if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?$/); if (z) visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; return manda2(200, await painelDados(papel)); }
     if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(() => null); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/mototela') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono vê a tela do Moto' }); await mPrecisa(); const p = await mAdb(['exec-out', 'screencap', '-p'], 12000, { encoding: 'buffer' }); if (!p.ok || p.so.length < 100 || p.so.readUInt32BE(0) !== 0x89504e47) throw 'O Moto não mandou a imagem'; mTam = [p.so.readUInt32BE(16), p.so.readUInt32BE(20)]; r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return r.end(p.so); }

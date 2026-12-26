@@ -6,6 +6,7 @@
 #include "screens/board.h"
 #include "core/scrobble.h"
 #include "core/agora.h"
+#include "core/moto.h"
 #include "core/insight.h"
 #include "core/subtr.h"
 #include "core/organize.h"
@@ -436,7 +437,7 @@ static void save_progress(int push) { double d = dur(); if (!P.id[0] || P.isTrai
   if (push) fprintf(stderr, "[lib] place kept: %s at %.0f of %.0f s\n", P.vid, video_time(), d);
   P.lastSave = now_(); }
 static void mark_watched(void) {
-  if (P.isTrailer || P.marked || live_title() || getenv("SB_PLAY_NOSAVE")) return; P.marked = 1; Item it = lib_item(); cJSON *l = lib_get(P.id); if (!l) l = lib_new_item(&it);
+  if (P.isTrailer || P.marked || live_title() || getenv("SB_PLAY_NOSAVE")) return; P.marked = 1; moto_seen(P.id, P.vid[0] ? P.vid : P.id); Item it = lib_item(); cJSON *l = lib_get(P.id); if (!l) l = lib_new_item(&it);
   if (episodic() && P.videos && strcmp(P.vid, P.id)) { snprintf(it.videoId, sizeof it.videoId, "%s", P.vid); lib_episode_watched(&it, P.videos); } /* it and the aired ones before it; the show's place on to the next (a special: itself) */
   else if (!strcmp(P.type, "series") && P.vid[0] && strcmp(P.vid, P.id)) { snprintf(it.videoId, sizeof it.videoId, "%s", P.vid); lib_episode_watched(&it, NULL); } /* its episode list not here yet: from the cached one (never as a film) */
   else lib_set_movie_watched(l, 1);
@@ -816,6 +817,14 @@ void player_chapters(const char *url, const PlayerChapter *list, int n) {
 }
 
 /* ---- buttons ---- */
+/* etapa-131: "Keep on the Moto": this very stream when the phone can download it, else one found among the sources */
+static void moto_press(void) {
+  const char *v = P.vid[0] ? P.vid : P.id; int p, st = moto_state(v, &p); char t[340]; if (st == MOTO_READY) { toast(T("It is already on the Moto"), 2500, NULL); return; }
+  if (st != MOTO_NONE && st != MOTO_FAILED) { toast(T("The Moto is taking care of it"), 2500, NULL); return; }
+  Item it = lib_item(); snprintf(it.background, sizeof it.background, "%s", P.bg); moto_ask(&it, v, &P.st); snprintf(t, sizeof t, "%s: %s", P.name, T("on its way to the Moto")); toast(t, 3000, NULL); }
+static void build_btns(void);
+/* its label follows the download while the controls are up */
+static void moto_btn_tick(void) { static double at; static char last[48]; if (!P.open || !P.started || now_() - at < 1) return; at = now_(); char ml[48] = ""; if (moto_on()) moto_label(P.vid[0] ? P.vid : P.id, ml, sizeof ml); if (strcmp(ml, last)) { snprintf(last, sizeof last, "%s", ml); build_btns(); } }
 static void build_btns(void) {
   const char *fid = P.nbtn && P.bIdx < P.nbtn ? P.btns[P.bIdx].id : NULL; /* the focus stays on the same button when the row changes */
   P.nbtn = 0; int i = 0;
@@ -834,6 +843,7 @@ static void build_btns(void) {
 #ifdef SB_ANDROIDTV
   if (!P.isTrailer && !live_title() && !strncmp(P.url, "http", 4)) B("ext", "play", T("Other player"), 0); /* etapa-90 */
 #endif
+  if (!P.isTrailer && !live_title() && moto_on()) { char ml[48]; moto_label(P.vid[0] ? P.vid : P.id, ml, sizeof ml); B("moto", "moto_dl", ml, 0); } /* etapa-131 */
   const char *am = !strcmp(P.aspect, "fill") ? "Fill the screen" : !strcmp(P.aspect, "zoom") ? "Zoom" : "Original"; B("asp", "p_asp", T(am), 0);
   #undef B
   P.nbtn = i; if (P.bIdx >= i) P.bIdx = 0; if (fid) for (int k = 0; k < i; k++) if (!strcmp(P.btns[k].id, fid)) P.bIdx = k;
@@ -1061,6 +1071,7 @@ static void nx_part(StreamGroup *g, int gi, void *ud) {
     { char h0[48] = ""; if (!strncmp(P.nx.url, "p2p://", 6)) { const char *a = P.nx.url + 6, *e = strchr(a, '/'); if (e && e - a < 47) snprintf(h0, sizeof h0, "%.*s", (int)(e - a), a); }
       if (h0[0]) for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (!strncmp(s->url, "p2p://", 6) && !strncasecmp(s->url + 6, h0, strlen(h0)) && s->url[6 + strlen(h0)] == '/' && can_play(s)) {
         P.nx.best = *s; P.nx.has = 1; P.nx.bs = 1100; free(g->items); fprintf(stderr, "[player] next episode: same pack (%s)\n", h0); nx_finish(); return; } } }
+    for (int i = 0; i < g->n; i++) if (!strcmp(g->items[i].addon, "Moto")) { P.nx.best = g->items[i]; P.nx.has = 1; P.nx.bs = 1200; free(g->items); fprintf(stderr, "[player] next episode: from the Moto\n"); nx_finish(); return; } /* etapa-131 */
     /* the same bingeGroup is the addon's own word that it is the same kind of file: taken at once (the official rule) */
     if (P.nx.binge[0]) for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (s->url[0] && can_play(s) && !strcmp(s->binge, P.nx.binge)) { P.nx.best = *s; P.nx.has = 1; P.nx.bs = 1000; free(g->items); fprintf(stderr, "[player] next episode: same binge group (%s)\n", P.nx.binge); nx_finish(); return; } }
     for (int i = 0; i < g->n; i++) { const Stream *s = &g->items[i]; if (!s->url[0] || !can_play(s)) continue; int v = likeness(s); if (!P.nx.has || v > P.nx.bs) { P.nx.bs = v; P.nx.best = *s; P.nx.has = 1; } }
@@ -1169,6 +1180,7 @@ static void open_external_now(void) {
 static void act(const char *id) {
   if (!strcmp(id, "ext")) { open_external_now(); return; } if (!strcmp(id, "pp")) toggle(); else if (!strcmp(id, "rw")) seek_by(-1); else if (!strcmp(id, "ff")) seek_by(1); else if (!strcmp(id, "beg")) from_start(); else if (!strcmp(id, "asp")) next_aspect(); else if (!strcmp(id, "nxt")) next_auto(); else if (!strcmp(id, "cc")) cc_toggle();
   else if (!strcmp(id, "chn")) { hub_from_player(); return; }
+  else if (!strcmp(id, "moto")) { moto_press(); build_btns(); return; }
   else if (!strcmp(id, "mv")) { multi_button(); if (multi_armed()) hub_from_player(); else build_btns(); return; }
   else open_tray(!strcmp(id, "eps") ? 1 : !strcmp(id, "src") ? 2 : !strcmp(id, "aud") ? 3 : 4);
   arm_hide();
@@ -2151,6 +2163,7 @@ void player_tick(float dt) {
   /* Trakt: what plays, every frame (it decides when to tell; trailers and live broadcasts never) */
   if (!P.isTrailer && !live_bcast()) { int ep = episodic(); ScrobbleItem si = { P.type, P.id, P.name, P.year, ep ? P.season : -1, ep ? P.episode : -1 };
     { AgoraItem ag = { P.name, P.type, ep ? P.epTitle : "", P.bg[0] ? P.bg : P.poster, P.next.se, P.next.title, ep ? P.season : -1, ep ? P.episode : -1, ep && P.next.has }; agora_player(&ag, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur()); } /* etapa-130 */
+    moto_btn_tick();
     scrobble_player(&si, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur());
     tracking_player(P.type, P.vid[0] ? P.vid : P.id, vs == VID_PLAYING && video_live() ? 1 : paused() ? 2 : 0, video_time(), dur()); } /* (and the tracking addons) */
   if (P.started && mkv && !P.isTrailer && !P.isP2p && !sp_active()) { static double spAt; if (now_() - spAt > 0.1) { spAt = now_(); double t0 = video_time(), b0 = video_buffered_end(); char sk[300]; snprintf(sk, sizeof sk, "%s|%s|%.0f|%.0f", P.id, P.vid, P.size, dur()); sp_player_tick(prev_src_pick(), sk, 0, live_bcast() || !strcmp(P.type, "tv") || !strcmp(P.type, "channel"), t0, dur(), b0 > t0 ? b0 - t0 : -1, (vs == VID_BUFFERING || vs == VID_LOADING) && !P.pw.on, paused() || P.pw.on); } } /* (seek previews not started yet: asked ten times a second, so they start the moment the index is in) */

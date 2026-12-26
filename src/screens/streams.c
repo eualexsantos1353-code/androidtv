@@ -88,7 +88,7 @@ static void rebuild(void) {
         for (int i = 0; i < m; i++) { const Stream *s = S.items[a0 + i]; ix[i] = i; double sz = best_size_of(s);
           if (sm == 1) { BestRate r; memset(&r, 0, sizeof r); key[i] = best_rate(s, NULL, -1, dur, &r) ? r.sc - (r.need > 0 && r.cap > 0 && r.need > r.cap ? 1000 : 0) - r.mute * 500 - r.nodec * 2000 : -1e9; }
           else if (sm == 2) key[i] = best_lines_of(s) * 1e6 + sz;
-          else if (sm == 3) key[i] = sz > 0 ? -sz : -1e12; else key[i] = sz; }
+          else if (sm == 3) key[i] = sz > 0 ? -sz : -1e12; else key[i] = sz; if (!strcmp(s->addon, "Moto")) key[i] = 1e15; /* etapa-131: the house's copy stays first */ }
         for (int i = 1; i < m; i++) { int v = ix[i], j = i - 1; while (j >= 0 && key[ix[j]] < key[v]) { ix[j + 1] = ix[j]; j--; } ix[j + 1] = v; } /* (stable: equal ones keep the addons' order) */
         for (int i = 0; i < m; i++) { tmp[i] = S.items[a0 + ix[i]]; tg[i] = S.itemGroup[a0 + ix[i]]; tn[i] = nw[a0 + ix[i]]; }
         for (int i = 0; i < m; i++) { S.items[a0 + i] = tmp[i]; S.itemGroup[a0 + i] = tg[i]; nw[a0 + i] = tn[i]; } }

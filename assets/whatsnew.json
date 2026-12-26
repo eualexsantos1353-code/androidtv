@@ -1,6 +1,16 @@
 {
- "version": "130",
+ "version": "131",
  "items": [
+  {
+   "icon": "lib_new",
+   "title": "Baixar no Moto",
+   "text": "No player, ou segurando OK no episódio. Depois ele toca pelo Wi-Fi de casa, sem internet."
+  },
+  {
+   "icon": "p_next",
+   "title": "Baixar 5 daqui em diante",
+   "text": "Segure OK em um episódio. Os prontos aparecem na fileira No Moto, no Início."
+  },
   {
    "icon": "lib_new",
    "title": "Painel do HomeDesk",
@@ -20,16 +30,6 @@
    "icon": "p_cc",
    "title": "Duas legendas",
    "text": "Nas legendas, em Estilo/Atraso: a segunda aparece no topo da tela."
-  },
-  {
-   "icon": "lib_prog",
-   "title": "Seus animes no seu ano",
-   "text": "Quantos viu, horas, gênero preferido e fillers pulados."
-  },
-  {
-   "icon": "check",
-   "title": "Quem não respondeu",
-   "text": "A lista de fontes diz quais addons falharam."
   }
  ],
  "support": {

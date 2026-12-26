@@ -319,6 +319,7 @@ const Stream *best_pick(const Stream *const *list, int n, double durMin, const T
   if (!c) { c = best_caps(); if (!c) c = &FALLBACK; }
   if (mbps < 0) mbps = best_net_mbps();
   if (durMin <= 0) durMin = 100;
+  for (int i = 0; i < n; i++) if (list[i] && !strcmp(list[i]->addon, "Moto")) { if (out) { memset(out, 0, sizeof *out); out->s = list[i]; snprintf(out->sum, sizeof out->sum, "Moto"); } return list[i]; } /* etapa-131: at home already */
   int mx = c->maxRes ? c->maxRes : 1080;
   BestRate *rs = n > 0 ? malloc(n * sizeof *rs) : NULL; int *tk = n > 0 ? malloc(n * sizeof *tk) : NULL, m = 0;
   for (int i = 0; i < n; i++) { int res = 0; if (!list[i] || !list[i]->url[0] || !rate(list[i], c, mbps, durMin, &rs[m], &res)) continue; tk[m++] = res == mx ? 0 : 1 + (mx - res); }

@@ -3,6 +3,7 @@
    the page's buttons, which stay at the top. Left: the picture with its tag (or the series / seasons switch), the
    logo or name, the words, every source's score in a ring; right: the score with its spread, the comments' tabs and
    the comments (Up / Down through them, OK opens a long one whole or shows a spoiler). */
+#include "core/moto.h"
 #include "screens/revpanel.h"
 #include "screens/detail.h"
 #include "screens/sheet.h"
@@ -43,14 +44,14 @@
 #define CM_LH 31.0f         /* a comment's lines */
 #define CM_LINES 3          /* shown; OK opens it whole */
 #define CM_FULL 14
-#define MAXOPT 6
+#define MAXOPT 8
 #define MAXSW 41           /* the switch: the series, then each season */
 #define PG_TOP 168.0f      /* in the page: the reviews' top, under the title page's buttons held at the top */
 #define RING_D 84.0f       /* a source's ring */
 #define RING_ROW (22 + RING_D + 6 + 32 + 24) /* the scores under the synopsis: the gap, a ring each, its score, its name */
 #define LOGO_W 400.0f
 #define LOGO_H 120.0f
-enum { O_PLAY, O_STREAMS, O_WATCHED, O_TRAILER, O_LIB };
+enum { O_PLAY, O_STREAMS, O_WATCHED, O_TRAILER, O_LIB, O_MOTO, O_MOTO5 };
 typedef struct { int kind; QT x; Tween la; int f; double fAt; } Opt;
 static struct {
   int open, closing, page; Item it, it_ep; /* it_ep: as given (an episode keeps its video id) */ /* page: risen from the foot of the title page (Down), not grown out of a button */ int season, episode, stackSeason, sel; /* sel: 0 the show, 1 the season (the switch) */
@@ -99,6 +100,8 @@ static void opt_label(int kind, char *out, size_t cap, const char **icon) {
     case O_STREAMS: *icon = "play"; snprintf(out, cap, "%s", T("Streams")); break;
     case O_WATCHED: { int w = ep_watched(); *icon = w ? "eyeOff" : "eye"; snprintf(out, cap, "%s", T(w ? "Mark as unwatched" : "Mark as watched")); break; }
     case O_TRAILER: *icon = "trailer"; snprintf(out, cap, "%s", T("Trailer")); break;
+    case O_MOTO: *icon = "moto_dl"; moto_label(R.it.videoId, out, cap); break;
+    case O_MOTO5: *icon = "moto_dl"; snprintf(out, cap, "%s", T("Keep 5 from here")); break;
     default: { int on = lib_has(R.it.id); *icon = on ? "check" : "plus"; snprintf(out, cap, "%s", T(on ? "In Library" : "Library")); }
   }
 }
@@ -108,6 +111,7 @@ static void make_opts(void) {
   kinds[n++] = O_LIB; /* (Library among the first, as in the card menu) */
   if (is_ep() || strcmp(R.it.type, "series") || !R.season) kinds[n++] = O_WATCHED;
   if (trailer_available(meta(), R.it.id)) kinds[n++] = O_TRAILER;
+  if (is_ep() && moto_on()) { kinds[n++] = O_MOTO; kinds[n++] = O_MOTO5; } /* etapa-131 */
   int same = n == R.nopt; for (int i = 0; same && i < n; i++) same = R.opt[i].kind == kinds[i];
   if (!same) { for (int i = 0; i < n; i++) { Opt *o = &R.opt[i]; float x = i < R.nopt ? o->x.v : (i ? R.opt[i - 1].x.v + BD + BG : 0); memset(o, 0, sizeof *o); o->kind = kinds[i]; qt_set(&o->x, x); } R.nopt = n; }
   if (R.optIdx >= R.nopt) R.optIdx = R.nopt - 1;
@@ -124,6 +128,8 @@ static void act(int kind) {
     case O_PLAY: close_panel(); app_open_item(&it); break;
     case O_STREAMS: close_panel(); if (SCR == SCR_DETAIL) detail_open_streams(is_ep() ? it.videoId : it.id); else app_open_item(&it); break;
     case O_WATCHED: toggle_watched(); break;
+    case O_MOTO: { int s = moto_state(it.videoId, NULL); if (s == MOTO_NONE || s == MOTO_FAILED) moto_ask(&it, it.videoId, NULL); toast(T(s == MOTO_READY ? "It is already on the Moto" : s == MOTO_NONE || s == MOTO_FAILED ? "Looking for the best link for the Moto" : "The Moto is taking care of it"), 2500, NULL); close_panel(); break; }
+    case O_MOTO5: { int k = moto_ask_from(&it, it.videoId, 5); char b[8]; snprintf(b, sizeof b, "%d", k); toast(k ? T1("{n} episodes on their way to the Moto", "n", b) : T("They are already on the Moto"), 3000, NULL); close_panel(); break; }
     case O_TRAILER: close_panel(); detail_trailer(it.type, it.id, it.name); break;
     case O_LIB: sound_play(SND_TOGGLE); lib_toggle(&it); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_paint_lib(); break;
   }

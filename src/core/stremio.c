@@ -6,6 +6,7 @@
 #include "core/stremio.h"
 #include "core/tracking.h"
 #include "core/scrobble.h"
+#include "core/moto.h"
 #include "core/traktrows.h"
 #include "core/traktwatch.h"
 #include "core/forcedsubs.h"
@@ -1049,6 +1050,10 @@ static const cJSON *video_streams(const char *type, const char *vid) {
 static void on_own_streams(int st, const unsigned char *b, size_t n, void *ud) { (void)st; (void)b; (void)n; StreamPart *p = ud; if (!p->req->cancelled) streams_answer(p, p->req->own); stream_part_done(p); }
 unsigned sb_streams(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, void *ud) { return sb_streams_ex(type, vid, part, done, NULL, ud); }
 static unsigned streams_req(const char *type, const char *vid, int only, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud);
+/* etapa-131: what the house's phone has of this video, the first of its sources (answered on the next frame, as an addon) */
+static void on_moto_streams(int st, const unsigned char *b, size_t n, void *ud) { (void)st; (void)b; (void)n; StreamPart *p = ud; StreamReq *r = p->req;
+  if (!r->cancelled) { StreamGroup g; memset(&g, 0, sizeof g); copy_str(g.name, sizeof g.name, "Moto"); g.items = calloc(1, sizeof(Stream)); if (g.items && moto_stream(p->name, &g.items[0])) { g.n = 1; r->total++; r->part(&g, p->idx, r->ud); } else free(g.items); }
+  stream_part_done(p); }
 unsigned sb_streams_ex(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud) { return streams_req(type, vid, -1, part, done, ans, ud); }
 unsigned sb_streams_one(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud) { return streams_req(type, vid, which, part, done, NULL, ud); }
 int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int max) {
@@ -1066,6 +1071,7 @@ static unsigned streams_req(const char *type, const char *vid, int only, StreamP
   if (own) { r->own = cJSON_Duplicate(own, 1); StreamPart *p = calloc(1, sizeof *p); p->req = r; copy_str(p->name, sizeof p->name, T("This title")); r->pending = r->count = 1;
     net_file("", on_own_streams, p); return r->tok; } /* (a file that is not there: answered on the next frame, never inside this call) */
   int idx = 0; const cJSON *ad;
+  { Stream ms; if (only < 0 && strlen(vid) < sizeof ((StreamPart *)0)->name && moto_stream(vid, &ms)) { StreamPart *p = calloc(1, sizeof *p); p->req = r; copy_str(p->name, sizeof p->name, vid); p->idx = idx++; r->pending++; net_file("", on_moto_streams, p); } }
   if (a) cJSON_ArrayForEach(ad, a) { if (!addon_serves(ad, "stream", type, vid)) continue; if (only >= 0 && idx != only) { idx++; continue; }
     StreamPart *p = calloc(1, sizeof *p); p->req = r; p->idx = idx++; copy_str(p->name, sizeof p->name, addon_name(ad));
     char base[512], url[900]; addon_base(ad, base, sizeof base); addon_url(url, sizeof url, base, "stream", type, vid, NULL);
@@ -1097,6 +1103,7 @@ static const char *addon_tu(const char *name) {
   return NULL;
 }
 int sb_resume_stream(const char *id, const char *vid, Stream *out) {
+  if (moto_stream(vid && *vid ? vid : id, out)) return 1; /* etapa-131: kept on the house's phone: from there, whatever played it last */
   char k[200]; snprintf(k, sizeof k, "%s_%s", id, vid); const cJSON *all = store_node("streams"), *s = all ? cJSON_GetObjectItemCaseSensitive(all, k) : NULL; if (!s) return 0;
   if (!resume_valid(s)) { fprintf(stderr, "[resume] %s: the remembered stream (%s) is not this account's, or its addon is gone or set up again since: not used\n", k, js_str(s, "addon", "?")); return 0; }
   memset(out, 0, sizeof *out); copy_str(out->url, sizeof out->url, js_str(s, "url", "")); copy_str(out->name, sizeof out->name, js_str(s, "name", "")); copy_str(out->addon, sizeof out->addon, js_str(s, "addon", ""));
@@ -1106,7 +1113,7 @@ int sb_resume_stream(const char *id, const char *vid, Stream *out) {
   return out->url[0] != 0;
 }
 void sb_remember_stream(const char *id, const char *vid, const Stream *s) {
-  if (!s->url[0]) return;
+  if (!s->url[0] || !strcmp(s->addon, "Moto")) return; /* (the phone's copy may go: the source it had stays the one remembered) */
   cJSON *all = store_node("streams"); if (!cJSON_IsObject(all)) { all = cJSON_CreateObject(); store_set_node("streams", all); }
   char k[200]; snprintf(k, sizeof k, "%s_%s", id, vid); cJSON_DeleteItemFromObjectCaseSensitive(all, k);
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "url", s->url); cJSON_AddStringToObject(o, "name", s->name); cJSON_AddStringToObject(o, "addon", s->addon); cJSON_AddStringToObject(o, "title", s->title);

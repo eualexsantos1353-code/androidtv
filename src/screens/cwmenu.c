@@ -5,6 +5,7 @@
 #include "screens/livehub.h"
 #include "core/notify.h"
 #include "core/later.h"
+#include "core/moto.h"
 #include "screens/board.h"
 #include "ui/sound.h"
 #include "ui/orbs.h"
@@ -36,15 +37,15 @@
 #define CW 640.0f
 #define PX 36.0f
 #define IH 64.0f    /* an option, and 4 between them */
-enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_SIMILAR, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS, A_LATER };
+enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_SIMILAR, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS, A_LATER, A_MOTO };
 static struct {
-  int open, closing, idx, n; int acts[9]; char labels[9][96]; const char *icons[9]; Item it; char kind[32], sub[400];
+  int open, closing, idx, n; int acts[11]; char labels[11][96]; const char *icons[11]; Item it; char kind[32], sub[400];
   Tween x, op; /* the panel's slide and fade: an even ease-out (the quick-tween curve put it all in the first two frames) */ Tween out, grow; double openAt; SGlass glass; FPill pill; Nudge nudge; float h, titleLines;
   float from[5]; /* the card that was held, as it sat on screen: Reviews grows out of it */
   Screen *under; /* the overlay it opened over (All channels): it has the keys again when the menu closes */
 } M;
 static void close(void) { if (!M.open) return; M.open = 0; M.closing = 1; app_occluder_drop(); if (app_overlay) app_overlay = M.under; M.under = NULL; tween_set(&M.out, M.op.v); tween_to(&M.out, 0, 0.18f, EASE_IN_OUT); tween_to(&M.x, 28, 0.2f, EASE_CSS_EASEOUT); }
-static void add(int a, const char *icon, const char *label) { if (M.n >= 9) return; M.acts[M.n] = a; M.icons[M.n] = icon; snprintf(M.labels[M.n], sizeof M.labels[M.n], "%s", label); M.n++; }
+static void add(int a, const char *icon, const char *label) { if (M.n >= 11) return; M.acts[M.n] = a; M.icons[M.n] = icon; snprintf(M.labels[M.n], sizeof M.labels[M.n], "%s", label); M.n++; }
 static void on_meta_toggle(cJSON *m, void *ud) { (void)ud; Item it = M.it; lib_toggle_watched(&it, js_arr(m, "videos")); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_refresh_watched(); }
 /* what an action did, said on the title's own card: a glass chip over it ("Added to Library", "Marked as watched");
    adding, it then folds into its icon, which flies up to the Library tab in one eased arc (a faint trail behind it)
@@ -155,6 +156,7 @@ static void act(int a) {
     case A_SIMILAR: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_SIM, &p, 0); break; }
     case A_REVIEWS: { int i = 0; while (i < M.n && M.acts[i] != A_REVIEWS) i++; /* out of the Reviews option itself; the menu stays, under them, and has the keys again when they fold back into it */
       float by = SB_H / 2 - M.h / 2 + items_y() + i * (IH + 4); revpanel_from_button(); revpanel_show(&it, 0, card_x() + PX, by, CW - 2 * PX, IH, 16); break; }
+    case A_MOTO: { const char *v = it.videoId[0] ? it.videoId : it.id; int s = moto_state(v, NULL); if (s == MOTO_NONE || s == MOTO_FAILED) moto_ask(&it, v, NULL); toast(T(s == MOTO_READY ? "It is already on the Moto" : s == MOTO_NONE || s == MOTO_FAILED ? "Looking for the best link for the Moto" : "The Moto is taking care of it"), 2500, NULL); close(); break; }
     case A_LATER: { int added = later_toggle(&it); sound_play(SND_TOGGLE); fx_start(added ? 1 : 2, added ? "later" : "minus", T(added ? "Added to Watch later" : "Removed from Watch later")); sb_poster_of(&it, FX.poster, sizeof FX.poster); close(); board_invalidate(); app_refresh_boards(); break; }
     case A_LIB: { int in = lib_has(it.id); sound_play(SND_TOGGLE); fx_start(in ? 2 : 1, in ? "minus" : "plus", T(in ? "Removed from Library" : "Added to Library")); sb_poster_of(&it, FX.poster, sizeof FX.poster); } lib_toggle(&it); close(); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_paint_lib(); break;
   }
@@ -239,6 +241,7 @@ void cwmenu_show(const Item *it) {
   Uint32 tm0 = SDL_GetTicks(); CwInfo ci; if (lib_cw_info(it, &ci) && (!it->ep || !strcmp(ci.vid, it->videoId))) add(A_RESTART, "restart", T("Watch from the beginning"));
   { int inL = lib_has(it->id); add(A_LIB, inL ? "minus" : "plus", T(inL ? "Remove from Library" : "Add to Library")); } /* (among the first) */
   if (!it->ep) { int lt = later_has(it->id); add(A_LATER, lt ? "minus" : "later", T(lt ? "Remove from Watch later" : "Watch later")); } /* etapa-72 */
+  if (moto_on() && (!strcmp(it->type, "movie") || (!strcmp(it->type, "series") && strchr(it->videoId, ':')))) { char ml[64]; moto_label(it->videoId[0] ? it->videoId : it->id, ml, sizeof ml); add(A_MOTO, "moto_dl", ml); } /* etapa-131 */
   if (!it->ep) add(A_DETAILS, "info", T("Details"));
   int canMark = 1; /* (a film, an episode, or a whole show: every aired episode) */
   if (canMark) { int w = lib_is_marked_watched(it); add(A_WATCHED, w ? "eyeOff" : "eye", T(w ? "Mark as unwatched" : "Mark as watched")); }
