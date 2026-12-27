@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process');
-const VERSAO = '1.8.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '1.9.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -329,12 +329,13 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, sozinho: true };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
 if (conf.painel && !conf.painel.pgs) { const velhas = conf.painel.paginas || {}; conf.painel.pgs = {}; for (const k in PAGINAS) { const t = JSON.stringify(velhas[k]); if (velhas[k]?.length && t !== JSON.stringify(PAGINAS[k]) && t !== CAB_ANTIGA) conf.painel.pgs[k] = dobra(velhas[k]); } delete conf.painel.paginas; guarda(); }
 const arrumaPagina = l => { if (!Array.isArray(l)) return null; const o = [], tem = new Set(); for (const w of l.slice(0, 12)) { if (!Array.isArray(w) || !BLOCOS.includes(w[0]) || tem.has(w[0])) return null; const [, x, y, a, b] = w; if (![x, y, a, b].every(Number.isInteger) || x < 0 || y < 0 || a < 3 || b < 2 || x + a > 24 || y + b > 12) return null; if (o.some(q => x < q[1] + q[3] && q[1] < x + a && y < q[2] + q[4] && q[2] < y + b)) return null; tem.add(w[0]); o.push([w[0], x, y, a, b]); } return o; };
+let avp = null, renova = 0; // pedido para o Moto do painel, e pedido para o app dele se atualizar
 let visto = { em: 0, w: 873, h: 393 }, mira = 0, sair = 0;
 let tempo = null, tempoEm = 0, tempoIndo = false;
 async function buscaTempo() { // Open-Meteo, sem chave
@@ -349,7 +350,7 @@ async function achaCidade(nome) {
 }
 async function mudaPainel(b) {
   const c = pcfg(), m = b.muda || {};
-  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia']) if (typeof m[k] === 'boolean') c[k] = m[k];
+  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho']) if (typeof m[k] === 'boolean') c[k] = m[k];
   if (['ceu', 'branco', 'cor'].includes(m.num)) c.num = m.num; if ([0, 5, 30].includes(m.some)) c.some = m.some;
   if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito;
   if (['fraco', 'cheio', 'nada'].includes(m.madruga)) c.madruga = m.madruga;
@@ -492,7 +493,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
+  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
 }
 
 // ---------- acoes ----------
@@ -512,17 +513,36 @@ const DA_TV = {
   apps: async () => { await precisaTv(); const { so } = await adb(['shell', 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER'], 12000); const ids = [...new Set([...String(so).matchAll(/^\s*([\w.]+)\/[\w.$]+\s*$/gm)].map(m => m[1]))]; conf.apps = ids.map(id => ({ id, nome: nome(id) })).sort((a, b) => (b.id === APP) - (a.id === APP) || (!!NOMES[b.id]) - (!!NOMES[a.id]) || a.nome.localeCompare(b.nome)); guarda(); return { apps: conf.apps }; },
   abre: async b => { const a = (conf.apps || []).find(x => x.id === b.id); if (!a) throw 'Não achei esse app na TV'; await precisaTv(); await adb(['shell', `input keyevent 224; monkey -p ${a.id} -c android.intent.category.LEANBACK_LAUNCHER 1`], 15000); tvEm = 0; return { msg: `Abrindo ${a.nome}` }; },
 };
+const melhora = async () => { const r = await roda('bash', [path.join(AQUI, 'homedesk.sh'), 'baixar'], 180000); if (!r.ok) throw ultima(r.so + r.se) || 'Não consegui atualizar'; setTimeout(() => process.exit(0), 2500); return ultima(r.so); };
+// ---------- o Moto se atualiza sozinho ----------
+// So de madrugada e com tudo parado. Se a versao nova nao ligar, o homedesk.sh volta a de antes.
+const nvS = v => String(v).split('.').reduce((a, x) => a * 1000 + (+x || 0), 0), PROVA = path.join(DIR, 'prova'), RAIZ = process.env.HD_RAIZ || 'https://raw.githubusercontent.com/eualexsantos1353-code/androidtv/main';
+let nvEm = 0;
+function parado() { const h = new Date(Date.now() - (conf.fuso ?? 180) * 60000).getUTCHours(), a = proximos()[0]; return h >= 3 && h < 6 && !(tv.estado === 'ok' && tv.acesa) && !cur && !(job && !job.fim) && !jogosDia().some(j => j.fase === 'jogando' || j.fase === 'intervalo') && !(a && a.em - Date.now() < 30 * 60000); }
+async function sozinho(forca) {
+  if (pcfg().sozinho === false || (!forca && !parado()) || Date.now() - nvEm < 3600e3) return; nvEm = Date.now();
+  const r = await fetch(RAIZ + '/homedesk/servidor.js', { signal: AbortSignal.timeout(30000) }); if (!r.ok) return; const v = ((await r.text()).match(/^const VERSAO = '(\d+\.\d+\.\d+)'/m) || [])[1];
+  if (!v || nvS(v) <= nvS(VERSAO) || le(path.join(DIR, 'ruim')).trim() === v) return; await melhora(); anota(`HomeDesk ${v} entrou sozinho no Moto`);
+}
+setInterval(() => sozinho().catch(e => console.error('sozinho: ' + (e?.message || e))), 600000);
+// ligou e ficou de pe: a versao nova passou na prova
+setTimeout(() => { fs.rmSync(PROVA, { force: true }); }, 60000);
+if (fs.existsSync(path.join(DIR, 'voltou'))) { const v = le(path.join(DIR, 'voltou')).trim(); fs.rmSync(path.join(DIR, 'voltou'), { force: true }); anota(`A versão ${v || 'nova'} não ligou. Voltei para a ${VERSAO}`); }
+// o laco que me ligou e de uma versao antiga, sem a volta automatica: troca ele uma vez
+if (!process.env.HD_LACO && /^\d+$/.test(le(path.join(DIR, 'laco')).trim())) setTimeout(() => { spawn('bash', [path.join(AQUI, 'homedesk.sh'), 'reinicia'], { detached: true, stdio: 'ignore' }).unref(); }, 5000);
 const DO_DONO = {
   painel: mudaPainel, alarme: mudaAlarme, pareia: mPareia, mexe: mMexe,
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
+  avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
+  renova: async () => { if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; renova = Date.now(); return { msg: 'Pedi para o Moto se atualizar' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
   versao: async b => tarefa('Preparando...', d => trocaVersao(String(b.v), d)),
   depois: async b => { const v = String(b.v); if (!vers.some(x => x.v === v)) throw 'Versão desconhecida'; conf.adiou = v; guarda(); return { msg: 'Combinado. Instalo quando você sair do Lumen.' }; },
   achar: async () => tarefa('Procurando a TV na rede...', async () => { const r = await roda('bash', [path.join(CASA, 'ponte.sh'), 'achar'], 120000); if (!r.ok) throw ultima(r.so) || 'Não achei a TV'; return ultima(r.so); }),
   ponte: async () => tarefa('Reiniciando a ponte...', async () => { await roda('bash', [path.join(CASA, 'ponte.sh'), 'parar']); const s = fs.openSync(path.join(CASA, 'ponte.log'), 'a'); spawn('bash', [path.join(CASA, 'ponte.sh'), 'ligar'], { detached: true, stdio: ['ignore', s, s] }).unref(); fs.closeSync(s); await espera(1500); if (!ponteViva()) throw 'A ponte não ligou. Olha o registro dela.'; return 'Ponte ligada'; }),
-  melhorar: async () => tarefa('Atualizando o HomeDesk...', async () => { const r = await roda('bash', [path.join(AQUI, 'homedesk.sh'), 'baixar'], 180000); if (!r.ok) throw ultima(r.so + r.se) || 'Não consegui atualizar'; setTimeout(() => process.exit(0), 2500); return ultima(r.so); }),
+  melhorar: async () => tarefa('Atualizando o HomeDesk...', melhora),
 };
 async function estado(papel) {
   const t = await leTv(), base = { papel, tv: t, timer: conf.timer || 0, apps: conf.apps || [], agora: Date.now() };

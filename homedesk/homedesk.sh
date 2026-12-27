@@ -14,13 +14,18 @@ baixar() { # so troca os arquivos se todos vierem inteiros
     if [ -f "$HOME/ponte.sh" ]; then cp "$HOME/ponte.sh" "$C/ponte.antiga"; bash "$HOME/ponte.sh" parar >/dev/null; fi
     mv "$n/ponte" "$HOME/ponte.sh"; [ -f "$HOME/.ponte-lumen/conf" ] && { nohup bash "$HOME/ponte.sh" ligar >> "$HOME/ponte.log" 2>&1 & }
   fi
-  rm -f "$n/ponte"; mv "$n"/* "$D"/; rm -rf "$n"; echo "HomeDesk na versao mais nova."; }
+  rm -f "$n/ponte"
+  if [ -s "$D/servidor.js" ] && ! cmp -s "$n/servidor.js" "$D/servidor.js"; then rm -rf "$C/antes"; mkdir -p "$C/antes"; cp "$D"/* "$C/antes"/; grep -oE "VERSAO = '[0-9.]+'" "$n/servidor.js" | head -1 | grep -oE '[0-9.]+' > "$C/prova"; fi
+  mv "$n"/* "$D"/; rm -rf "$n"; echo "HomeDesk na versao mais nova."; }
 vivo() { local p; p=$(cat "$C/laco" 2>/dev/null) && [ -n "$p" ] && [ "$p" != $$ ] && kill -0 "$p" 2>/dev/null && grep -qa homedesk.sh "/proc/$p/cmdline" 2>/dev/null; }
 parar() { if vivo; then kill "$(cat "$C/laco")" 2>/dev/null; fi; local p; p=$(cat "$C/pid" 2>/dev/null); [ -n "$p" ] && grep -qa servidor.js "/proc/$p/cmdline" 2>/dev/null && kill "$p"; rm -f "$C/laco" "$C/pid"; }
 ligar() { # se o servidor cair, volta sozinho
   if vivo; then echo "O HomeDesk ja esta ligado."; return; fi; echo $$ > "$C/laco"; command -v termux-wake-lock >/dev/null && termux-wake-lock
-  local c; while true; do [ -f "$HOME/homedesk.log" ] && tail -n 200 "$HOME/homedesk.log" > "$C/log" && cat "$C/log" > "$HOME/homedesk.log"
-    node "$D/servidor.js" >> "$HOME/homedesk.log" 2>&1; c=$?; [ $c = 3 ] && return; sleep 4; done; }
+  # versao nova que cai duas vezes antes de completar 1 minuto: volta a de antes
+  local c caiu=0; export HD_LACO=2; while true; do [ -f "$HOME/homedesk.log" ] && tail -n 200 "$HOME/homedesk.log" > "$C/log" && cat "$C/log" > "$HOME/homedesk.log"
+    node "$D/servidor.js" >> "$HOME/homedesk.log" 2>&1; c=$?; [ $c = 3 ] && return
+    if [ $c != 0 ] && [ -s "$C/prova" ] && [ -s "$C/antes/servidor.js" ]; then caiu=$((caiu+1)); if [ $caiu -ge 2 ]; then cp "$C/prova" "$C/ruim"; cp "$C/prova" "$C/voltou"; rm -f "$C/prova"; cp "$C/antes"/* "$D"/; caiu=0; echo "Versao nova nao ligou, voltei a de antes" >> "$HOME/homedesk.log"; fi; else caiu=0; fi
+    sleep 4; done; }
 solta() { local s=; command -v setsid >/dev/null && s=setsid # (sem isso o node cai junto quando a sessao do Termux fecha)
   nohup $s bash "$D/homedesk.sh" ligar > /dev/null 2>&1 < /dev/null & }
 instalar() {
@@ -36,4 +41,4 @@ instalar() {
   [ -n "$ok" ] || { echo "Nao ligou. Manda um print disso:"; tail -n 5 "$HOME/homedesk.log"; exit 1; }
   ip=$(ifconfig 2>/dev/null | grep -A1 '^wlan0' | grep -oE 'inet [0-9.]+' | cut -d' ' -f2)
   echo; echo "PRONTO. No seu celular, no mesmo Wi-Fi, abre no Chrome:"; echo; echo "   http://${ip:-IP-DO-MOTO}:$PORTA"; echo; }
-case "${1:-instalar}" in instalar) instalar ;; baixar) baixar ;; senha) node "$D/servidor.js" senha && { parar; solta; } ;; ligar) ligar ;; parar) parar; echo "HomeDesk parado." ;; *) echo "Use: instalar, baixar, senha, ligar ou parar" ;; esac
+case "${1:-instalar}" in instalar) instalar ;; baixar) baixar ;; senha) node "$D/servidor.js" senha && { parar; solta; } ;; ligar) ligar ;; reinicia) parar; sleep 1; solta ;; parar) parar; echo "HomeDesk parado." ;; *) echo "Use: instalar, baixar, senha, ligar ou parar" ;; esac
