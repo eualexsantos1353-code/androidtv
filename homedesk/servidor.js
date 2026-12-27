@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.0.1', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.0.2', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -524,7 +524,7 @@ let alma = null; for (const f of [ALMA, ALMA + '.antes']) { try { const x = JSON
 const cota = { dia: '', n: 0, ate: 0, st: '' }; let pensaIndo = false;
 const guardaAlma = () => { try { fs.writeFileSync(ALMA + '.t', JSON.stringify(alma), { mode: 0o600 }); if (fs.existsSync(ALMA)) fs.renameSync(ALMA, ALMA + '.antes'); fs.renameSync(ALMA + '.t', ALMA); } catch (e) { console.error('alma: ' + e.message); } };
 const chaveG = () => le(CHAVE), local = (t = Date.now()) => new Date(t - (conf.fuso ?? 180) * 60000), diaDe = t => local(t - 4 * 3600e3).toISOString().slice(0, 10), DSEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada' });
+const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada', em: alma?.pensou || 0 });
 const haT = ms => { const m = ms / 6e4; return m < 1 ? 'menos de 1 minuto' : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} dias`; };
 const lim1 = (v, a, b, d) => v !== null && v !== '' && Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, tx = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
 const FORMA = () => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'dorme', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...Object.keys(ATIV)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
