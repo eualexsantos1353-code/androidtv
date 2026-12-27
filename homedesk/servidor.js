@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.0.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.0.1', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -527,25 +527,30 @@ const chaveG = () => le(CHAVE), local = (t = Date.now()) => new Date(t - (conf.f
 const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada' });
 const haT = ms => { const m = ms / 6e4; return m < 1 ? 'menos de 1 minuto' : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} dias`; };
 const lim1 = (v, a, b, d) => v !== null && v !== '' && Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, tx = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
-async function gemini(texto, chave = chaveG()) {
+const FORMA = () => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'dorme', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...Object.keys(ATIV)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
+async function gemini(texto, chave = chaveG(), forma) {
   if (!chave) throw 'chave'; let r;
   for (const m of MODELOS) {
-    try { r = await fetch(`${GEM}/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: texto }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1.1, maxOutputTokens: 1500 } }), signal: AbortSignal.timeout(30000) }); } catch { throw 'rede'; }
+    try { r = await fetch(`${GEM}/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: texto }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1.1, maxOutputTokens: 6000, ...(forma && { responseSchema: forma }) } }), signal: AbortSignal.timeout(30000) }); } catch { throw 'rede'; }
     if (r.status !== 404) break;
   }
-  if (r.status === 429) throw 'limite'; if (r.status === 400 || r.status === 401 || r.status === 403) throw /API.?key|PERMISSION|UNAUTH/i.test(await r.text()) ? 'recusada' : 'fora'; if (!r.ok) throw 'fora';
-  const j = await r.json(), t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); try { return JSON.parse(t.replace(/^```(?:json)?|```$/g, '').trim()); } catch { throw 'fora'; }
+  if (r.status === 429) throw 'limite'; if (r.status === 400 || r.status === 401 || r.status === 403) { const q = await r.text(); if (/API.?key|PERMISSION|UNAUTH/i.test(q)) throw 'recusada'; if (forma) return gemini(texto, chave); console.error(`gemini ${r.status}: ${q.slice(0, 300)}`); throw 'fora'; } if (!r.ok) { console.error('gemini ' + r.status); throw 'fora'; }
+  const j = await r.json(), t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); try { const x = JSON.parse(t.replace(/^```(?:json)?|```$/g, '').trim()); return Array.isArray(x) ? x[0] : x; } catch { console.error(`gemini sem resposta: ${j.candidates?.[0]?.finishReason || j.promptFeedback?.blockReason || '?'}, ${t.length} letras`); throw 'fora'; }
 }
 function situacao() {
   const c = pcfg(), t = tv, on = t.estado === 'ok' && t.acesa, q = t.toca, chove = tempo && [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(tempo.cod), j = jogosDia().find(x => x.fase === 'jogando' || x.fase === 'intervalo');
   return [on ? `TV ligada${t.app?.nome ? ' em ' + t.app.nome : ''}${q?.titulo ? `, passando ${tx(q.titulo, 60)}${q.toca ? '' : ' (pausado)'}` : ''}` : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}` : '', bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
 }
 function instrucao(b) {
-  const c = alma.corpo, n = local(), canto = b.area === 'canto', l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
+  const c = alma.corpo, idade = Math.floor((Date.now() - alma.nasceu) / 864e5), n = local(), canto = b.area === 'canto', l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
   return `Você é a mente do Moto, um robozinho que mora na tela de um celular antigo, no painel de uma casa. Você não é narrador nem assistente: você decide, por ele, o que ele quer agora. Ele não tem papel definido e pode virar o que quiser. Nasceu sem gostos, medos ou manias. Só tem curiosidade, emoção que muda devagar, memória e vontade de se expressar com o corpo. Gosto, medo e mania só existem se nasceram do que ele viveu e está nas lembranças.
 
 COMO DECIDIR
-- Na maior parte das vezes a vontade é pequena ou nenhuma: ficar parado, sentar, olhar alguma coisa, respirar, não fazer nada. "Nada" é uma decisão boa e a mais comum. Atividade grande é rara, no máximo uma a cada 5 decisões, e precisa vir de uma vontade de verdade.
+- Decida pelo que ele sente. Com tédio alto ele procura o que fazer, com energia baixa ele descansa, com curiosidade ele vai ver de perto. Ficar quieto é uma decisão boa quando ele está bem assim, mas ninguém fica minutos seguidos do mesmo jeito no mesmo lugar.
+- Mesmo quieto ele está vivo: combine passos pequenos, como mudar de lugar, sentar, olhar alguma coisa, um gesto que mostra o que sente. Responda com "fica" sozinho só de vez em quando.
+- Quando alguém toca nele, ou acontece algo na casa, ele mostra no corpo o que achou: chega perto, foge, fica tímido, ri, procura de onde veio.
+- Atividade grande vem de uma vontade de verdade e não é toda hora.${idade < 3 ? `
+- Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, sobe nos números, mexe nas coisas para descobrir o que são, erra, se cansa rápido e cochila.` : ''}
 - Nunca emende duas atividades grandes. Depois de se cansar, descanse.
 - Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
 - Não repita o que está em FEZ HÁ POUCO, a não ser que ele esteja apegado àquilo por um motivo.
@@ -571,7 +576,7 @@ OS ÚLTIMOS DIAS:
 ${l.join('\n') || '- hoje é o primeiro'}
 HOJE:
 ${alma.mem.slice(-20).map(m => `- há ${haT(Date.now() - m.em)}: ${m.t}`).join('\n') || '- nada ainda'}
-FEZ HÁ POUCO: ${alma.fiz.slice(-8).join(' / ') || 'nada ainda'}
+${alma.mexeu ? `Faz ${haT(Date.now() - alma.mexeu)} que ele não muda de lugar nem faz nada diferente.\n` : ''}FEZ HÁ POUCO: ${alma.fiz.slice(-8).join(' / ') || 'nada ainda'}
 
 O QUE O CORPO SABE FAZER
 {"a":"fica","s":4 a 120} parado em pé
@@ -589,7 +594,7 @@ Gestos, {"a":"nome"}: ${Object.entries(PEQ).map(([k, v]) => `${k} (${v})`).join(
 ${canto ? '' : `Atividades grandes, {"a":"nome","s":segundos, só se for largar no meio}: ${Object.entries(ATIV).map(([k, v]) => `${k} (${v})`).join(', ')}`}
 
 Responda só com JSON:
-{"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, 120 a 360}`;
+{"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, ${idade < 3 ? '40 a 150' : '90 a 360'}}`;
 }
 const passosOk = l => (Array.isArray(l) ? l : []).slice(0, 6).map(q => { const a = q?.a;
   if (a === 'anda') return { a, x: lim1(q.x, -1, 1, 0), jeito: ['devagar', 'correndo', 'feliz'].includes(q.jeito) ? q.jeito : '' };
@@ -619,10 +624,12 @@ async function pensar(b) {
   if (Date.now() < cota.ate) return { st: cota.st }; if (cota.n >= 420) { cota.st = 'limite'; return { st: 'limite' }; } pensaIndo = true;
   try {
     let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
-    await fechaDia(); const r = await gemini(instrucao({ ...b, evento: ev })); cota.n++; cota.st = ''; const passos = passosOk(r?.passos); if (!passos.length) passos.push({ a: 'fica', s: 20 });
-    alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); alma.fiz.push(fezT(passos)); alma.fiz = alma.fiz.slice(-12); guardaAlma();
-    return { passos, volto: lim1(r.volto, 90, 600, 200), corpo: alma.corpo };
-  } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: 3 }[q] || 3) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
+    await fechaDia(); { // o corpo anda sozinho entre um pensamento e outro: parado da tedio, descanso devolve energia, a noite da sono
+      const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 22 || h < 6 ? .02 : -.004)); }
+    const r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA()); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos); if (!passos.length) passos.push({ a: 'fica', s: 20 });
+    alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); alma.fiz.push(fezT(passos)); if (!alma.mexeu || passos.some(q => q.a === 'vai' || q.a === 'anda' || q.a === 'pipoca' || ATIV[q.a])) alma.mexeu = Date.now(); alma.fiz = alma.fiz.slice(-12); guardaAlma();
+    return { passos, volto: Date.now() - alma.nasceu < 3 * 864e5 ? lim1(r.volto, 35, 180, 80) : lim1(r.volto, 80, 600, 180), corpo: alma.corpo };
+  } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: .7 }[q] || .7) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
 }
 async function mudaChave(b) {
   const k = String(b.chave || '').trim(); if (!k) { fs.rmSync(CHAVE, { force: true }); cota.st = ''; cota.ate = 0; return { msg: 'Chave retirada. O Moto fica quieto.', alma: almaInfo() }; } if (!/^[\w.-]{20,200}$/.test(k)) throw 'Isso não parece uma chave do Gemini';
