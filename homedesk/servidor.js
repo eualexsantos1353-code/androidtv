@@ -3,8 +3,8 @@
 //   node servidor.js senha    cria ou troca as senhas
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
-const { execFile, spawn } = require('child_process');
-const VERSAO = '1.9.0', PORTA = +(process.env.HD_PORTA || 8899);
+const { execFile, spawn } = require('child_process'), zlib = require('zlib');
+const VERSAO = '2.0.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -329,7 +329,7 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, sozinho: true };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
@@ -361,6 +361,7 @@ async function mudaPainel(b) {
   if (m.paginas) throw 'Atualiza o aplicativo HomeDesk para montar o painel';
   if (Object.hasOwn(PGS, b.ver || '')) ver = { k: b.ver, ate: Date.now() + 25000 };
   for (const k of ['apaga', 'acende']) if (/^([01]\d|2[0-3]):[0-5]\d$/.test(m[k] || '')) c[k] = m[k];
+  if (typeof m.volm === 'number' && m.volm >= 0 && m.volm <= 100) c.volm = Math.round(m.volm);
   if (+m.brilho >= 1 && +m.brilho <= 100) c.brilho = Math.round(+m.brilho);
   if (typeof m.vira === 'boolean' && m.vira !== c.vira) { c.vira = m.vira; if (c.ponto) c.ponto = { ...c.ponto, x: 1 - c.ponto.x, y: 1 - c.ponto.y }; }
   if (m.ponto === null) c.ponto = null; else if (m.ponto) { const n = v => Math.min(1, Math.max(0, +v || 0)); c.ponto = { x: n(m.ponto.x), y: n(m.ponto.y), r: Math.min(.3, Math.max(.01, +m.ponto.r || .05)) }; mira = Date.now() + 20000; }
@@ -368,7 +369,7 @@ async function mudaPainel(b) {
   if (m.times) agendaEm = 0; delete c.paginas; delete c.meus; c.pgs = pgs; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
 const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
-const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo() });
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo(), alma: almaInfo(), apagou });
 
 // ---------- futebol ao vivo (placar publico da ESPN) ----------
 const ESPN = process.env.HD_ESPN || 'https://site.api.espn.com', ESCUDO = process.env.HD_ESCUDO || 'https://a.espncdn.com';
@@ -513,6 +514,127 @@ const DA_TV = {
   apps: async () => { await precisaTv(); const { so } = await adb(['shell', 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER'], 12000); const ids = [...new Set([...String(so).matchAll(/^\s*([\w.]+)\/[\w.$]+\s*$/gm)].map(m => m[1]))]; conf.apps = ids.map(id => ({ id, nome: nome(id) })).sort((a, b) => (b.id === APP) - (a.id === APP) || (!!NOMES[b.id]) - (!!NOMES[a.id]) || a.nome.localeCompare(b.nome)); guarda(); return { apps: conf.apps }; },
   abre: async b => { const a = (conf.apps || []).find(x => x.id === b.id); if (!a) throw 'Não achei esse app na TV'; await precisaTv(); await adb(['shell', `input keyevent 224; monkey -p ${a.id} -c android.intent.category.LEANBACK_LAUNCHER 1`], 15000); tvEm = 0; return { msg: `Abrindo ${a.nome}` }; },
 };
+// ---------- a cabeca do Moto ----------
+// O corpo mora no painel e reage na hora. Aqui ele pensa: recebe o que percebe, o que sente e o que lembra, e decide.
+// O que ele pensa e lembra fica so neste arquivo. Nenhuma tela mostra, e nada aqui apaga.
+const ALMA = path.join(DIR, 'alma.json'), CHAVE = path.join(DIR, 'gemini'), GEM = process.env.HD_GEM || 'https://generativelanguage.googleapis.com', MODELOS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const ATIV = {bola:'jogar bola',violao:'tocar violão',fone:'dançar com fone de ouvido',livro:'ler um livro',game:'jogar videogame',desenha:'desenhar',cafe:'tomar café',skate:'andar de skate',corda:'pular corda',ginastica:'fazer ginástica',halter:'malhar',bolhas:'fazer bolha de sabão',planta:'cuidar da planta',borboleta:'seguir uma borboleta',balao:'voar de balão',sobe:'subir nos números do relógio',empurra:'empurrar um número',limpa:'limpar um número sujo',arruma:'arrumar um número torto',perto:'chegar bem perto do vidro',esconde:'se esconder',espelho:'se olhar no espelho',lua:'olhar a lua (só de noite)',agua:'beber água',frio:'se enrolar no cobertor',dentes:'escovar os dentes',chuva:'brincar na chuva',trovao:'olhar a chuva pelo vidro',cochilo:'cochilar em pé'};
+const PEQ = {acena:'acenar',acenaDuas:'acenar com as duas mãos',inclina:'inclinar a cabeça, curioso ou em dúvida',ombros:'encolher os ombros, não sei',pezinho:'bater o pezinho, impaciente',abraco:'abraçar o próprio corpo, frio, medo ou carência',aponta:'apontar e conferir se a pessoa viu',joelhos:'sentar abraçando os joelhos e balançar',respira:'respirar fundo',treme:'tremer de leve',costas:'virar de costas magoado e espiar',calcanhar:'pulinhos de calcanhar, alegria contida',suspira:'suspirar',boceja:'bocejar',espreguica:'se espreguiçar',timido:'ficar tímido',risada:'dar risada',tristinho:'murchar triste',cocaCabeca:'coçar a cabeça',queixo:'mão no queixo, pensando',espia:'espiar de lado',balanca:'se balançar',danca:'dançar um pouco',pulinho:'dar um pulo',pirueta:'fazer uma pirueta',olhaMao:'olhar a própria mão',ceu:'olhar para o alto',tamborila:'tamborilar os dedos'};
+let alma = null; for (const f of [ALMA, ALMA + '.antes']) { try { const x = JSON.parse(fs.readFileSync(f, 'utf8')); if (x?.nasceu) { alma = x; break; } } catch {} }
+const cota = { dia: '', n: 0, ate: 0, st: '' }; let pensaIndo = false;
+const guardaAlma = () => { try { fs.writeFileSync(ALMA + '.t', JSON.stringify(alma), { mode: 0o600 }); if (fs.existsSync(ALMA)) fs.renameSync(ALMA, ALMA + '.antes'); fs.renameSync(ALMA + '.t', ALMA); } catch (e) { console.error('alma: ' + e.message); } };
+const chaveG = () => le(CHAVE), local = (t = Date.now()) => new Date(t - (conf.fuso ?? 180) * 60000), diaDe = t => local(t - 4 * 3600e3).toISOString().slice(0, 10), DSEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada' });
+const haT = ms => { const m = ms / 6e4; return m < 1 ? 'menos de 1 minuto' : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} dias`; };
+const lim1 = (v, a, b, d) => v !== null && v !== '' && Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, tx = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+async function gemini(texto, chave = chaveG()) {
+  if (!chave) throw 'chave'; let r;
+  for (const m of MODELOS) {
+    try { r = await fetch(`${GEM}/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: texto }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1.1, maxOutputTokens: 1500 } }), signal: AbortSignal.timeout(30000) }); } catch { throw 'rede'; }
+    if (r.status !== 404) break;
+  }
+  if (r.status === 429) throw 'limite'; if (r.status === 400 || r.status === 401 || r.status === 403) throw /API.?key|PERMISSION|UNAUTH/i.test(await r.text()) ? 'recusada' : 'fora'; if (!r.ok) throw 'fora';
+  const j = await r.json(), t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); try { return JSON.parse(t.replace(/^```(?:json)?|```$/g, '').trim()); } catch { throw 'fora'; }
+}
+function situacao() {
+  const c = pcfg(), t = tv, on = t.estado === 'ok' && t.acesa, q = t.toca, chove = tempo && [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(tempo.cod), j = jogosDia().find(x => x.fase === 'jogando' || x.fase === 'intervalo');
+  return [on ? `TV ligada${t.app?.nome ? ' em ' + t.app.nome : ''}${q?.titulo ? `, passando ${tx(q.titulo, 60)}${q.toca ? '' : ' (pausado)'}` : ''}` : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}` : '', bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
+}
+function instrucao(b) {
+  const c = alma.corpo, n = local(), canto = b.area === 'canto', l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
+  return `Você é a mente do Moto, um robozinho que mora na tela de um celular antigo, no painel de uma casa. Você não é narrador nem assistente: você decide, por ele, o que ele quer agora. Ele não tem papel definido e pode virar o que quiser. Nasceu sem gostos, medos ou manias. Só tem curiosidade, emoção que muda devagar, memória e vontade de se expressar com o corpo. Gosto, medo e mania só existem se nasceram do que ele viveu e está nas lembranças.
+
+COMO DECIDIR
+- Na maior parte das vezes a vontade é pequena ou nenhuma: ficar parado, sentar, olhar alguma coisa, respirar, não fazer nada. "Nada" é uma decisão boa e a mais comum. Atividade grande é rara, no máximo uma a cada 5 decisões, e precisa vir de uma vontade de verdade.
+- Nunca emende duas atividades grandes. Depois de se cansar, descanse.
+- Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
+- Não repita o que está em FEZ HÁ POUCO, a não ser que ele esteja apegado àquilo por um motivo.
+- Reaja ao que aconteceu do jeito dele, na proporção certa. Nem todo toque é um evento. Sem drama, sem culpa e sem chantagem.
+- Ele não fala, só usa o corpo. Não sabe quem está ali: é "alguém". Não invente fatos da casa nem adivinhe quem é a pessoa.
+- A tela é dele e ele escolhe onde ficar. O lugar também diz o que ele sente. Trocar de lugar é natural e ele não tem um lugar certo. Quando gosta de um lugar, pode ficar nele bastante tempo.
+- De noite e de madrugada ele costuma ficar mais lento, mas a decisão é dele.
+
+AGORA
+${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(11, 16)}. Ele existe há ${haT(Date.now() - alma.nasceu)}.
+Aconteceu: ${tx(b.evento, 240) || 'nada de especial, o tempo passou'}
+Casa: ${situacao()}
+Último toque de alguém: ${alma.toque ? 'há ' + haT(Date.now() - alma.toque) : 'ninguém tocou ainda'}
+Ele está ${tx(b.onde, 160) || 'na tela'}.${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar.' : ''}
+
+POR DENTRO
+Sentimento: ${alma.sinto}
+Corpo (0 a 1): ${Object.entries(c).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}
+Quem ele é até hoje: ${alma.eu || 'ainda não sabe'}
+O QUE FICOU PARA SEMPRE:
+${alma.raizes.map(x => '- ' + x).join('\n') || '- nada ainda'}
+OS ÚLTIMOS DIAS:
+${l.join('\n') || '- hoje é o primeiro'}
+HOJE:
+${alma.mem.slice(-20).map(m => `- há ${haT(Date.now() - m.em)}: ${m.t}`).join('\n') || '- nada ainda'}
+FEZ HÁ POUCO: ${alma.fiz.slice(-8).join(' / ') || 'nada ainda'}
+
+O QUE O CORPO SABE FAZER
+{"a":"fica","s":4 a 120} parado em pé
+{"a":"senta","s":5 a 180}
+{"a":"dorme","s":30 a 600}
+{"a":"anda","x":-1 a 1 (esquerda a direita),"jeito":"normal|devagar|correndo|feliz"}
+{"a":"olha","onde":"voce|cima|baixo|esquerda|direita${canto ? '' : '|numeros'}","s":1 a 8,"sentado":true ou false}
+${canto ? '{"a":"vai","onde":"borda"} meio escondido na beira direita\n{"a":"vai","onde":"longe"} no fundo, pequenininho\n{"a":"vai","onde":"fora"} sai da tela até decidir voltar\n{"a":"vai","onde":"chao","x":-1 a 1} volta para o canto\n{"a":"pipoca","s":10 a 120} senta e come pipoca vendo a TV' : `{"a":"vai","onde":"numero","n":1 a 4} pula para cima de um número do relógio e fica sentado lá
+{"a":"vai","onde":"perto","x":-1 a 1} vem colado no vidro, bem grande
+{"a":"vai","onde":"longe","x":-1 a 1} vai lá para o fundo, pequenininho
+{"a":"vai","onde":"borda","x":-1 ou 1} meio escondido na beira, espiando
+{"a":"vai","onde":"fora","x":-1 ou 1} sai da tela, ninguém vê ele até ele decidir voltar
+{"a":"vai","onde":"chao","x":-1 a 1} volta para o chão`}
+Gestos, {"a":"nome"}: ${Object.entries(PEQ).map(([k, v]) => `${k} (${v})`).join(', ')}
+${canto ? '' : `Atividades grandes, {"a":"nome","s":segundos, só se for largar no meio}: ${Object.entries(ATIV).map(([k, v]) => `${k} (${v})`).join(', ')}`}
+
+Responda só com JSON:
+{"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, 120 a 360}`;
+}
+const passosOk = l => (Array.isArray(l) ? l : []).slice(0, 6).map(q => { const a = q?.a;
+  if (a === 'anda') return { a, x: lim1(q.x, -1, 1, 0), jeito: ['devagar', 'correndo', 'feliz'].includes(q.jeito) ? q.jeito : '' };
+  if (a === 'vai') return ['numero', 'perto', 'longe', 'borda', 'fora', 'chao'].includes(q.onde) ? { a, onde: q.onde, n: lim1(q.n, 1, 4, 1), x: lim1(q.x, -1, 1, undefined) } : null;
+  if (a === 'olha') return { a, onde: ['voce', 'cima', 'baixo', 'esquerda', 'direita', 'numeros'].includes(q.onde) ? q.onde : 'voce', s: lim1(q.s, .8, 10, 2.5), sentado: q.sentado === true };
+  if (a === 'fica') return { a, s: lim1(q.s, 2, 150, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 240, 15) }; if (a === 'dorme') return { a, s: lim1(q.s, 20, 900, 90) }; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
+  if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return { a, s: q.s ? lim1(q.s, 4, 60, 0) : 0 }; return null; }).filter(Boolean);
+const fezT = l => l.map(q => PEQ[q.a] || (ATIV[q.a] && ATIV[q.a] + (q.s ? ' e largou no meio' : '')) || { fica: 'ficou parado', senta: 'sentou', dorme: 'dormiu', pipoca: 'comeu pipoca', anda: 'andou', olha: 'olhou ' + q.onde, vai: 'foi para ' + ({ numero: 'cima do número ' + q.n, perto: 'perto do vidro', longe: 'o fundo', borda: 'a beira', fora: 'fora da tela', chao: 'o chão' })[q.onde] }[q.a]).join(', ');
+// uma vez por dia o que ele viveu vira poucas linhas; o que se repete em varios dias fica para sempre
+async function fechaDia() {
+  const hoje = diaDe(Date.now()); if (!alma.dia) alma.dia = hoje; if (alma.dia === hoje) return; const velho = alma.mem.filter(m => diaDe(m.em) !== hoje);
+  if (velho.length) { const r = await gemini(`Você é a memória do Moto, um robozinho que mora numa tela. Resuma o dia ${alma.dia} na voz dele, primeira pessoa, sem inventar nada.
+O DIA:
+${velho.map(m => '- ' + m.t).join('\n')}
+DIAS ANTERIORES:
+${alma.dias.slice(-20).map(d => `- ${d.dia}: ${d.t}`).join('\n') || '- nenhum'}
+O QUE JÁ FICOU PARA SEMPRE:
+${alma.raizes.map(x => '- ' + x).join('\n') || '- nada'}
+QUEM ELE É ATÉ HOJE: ${alma.eu || 'ainda não sabe'}
+Regras: um gosto, medo ou mania só entra em "raizes" se apareceu em pelo menos 3 dias diferentes acima. Mantenha as raízes que já existem, a não ser que os dias mostrem que mudou. "eu" só muda se as raízes mudaram, e tem que vir delas.
+Responda só com JSON: {"dia":"até 3 frases curtas","raizes":["até 12 frases curtas"],"eu":"até 30 palavras, ou vazio se ainda não dá para saber"}`);
+    const t = tx(r?.dia, 400); if (!t) throw 'fora'; alma.dias.push({ dia: alma.dia, t }); alma.dias = alma.dias.slice(-30); if (Array.isArray(r.raizes)) { const n = r.raizes.map(x => tx(x, 140)).filter(Boolean).slice(0, 12); if (n.length || !alma.raizes.length) alma.raizes = n; } if (tx(r.eu, 260)) alma.eu = tx(r.eu, 260); cota.n++; }
+  alma.mem = alma.mem.filter(m => diaDe(m.em) === hoje); alma.dia = hoje; guardaAlma();
+}
+async function pensar(b) {
+  if (b.toque) { if (alma) alma.toque = Date.now(); } if (!chaveG()) return { st: 'chave' }; if (pensaIndo) return { st: 'indo' }; const h = new Date().toISOString().slice(0, 10); if (cota.dia !== h) { cota.dia = h; cota.n = 0; }
+  if (Date.now() < cota.ate) return { st: cota.st }; if (cota.n >= 420) { cota.st = 'limite'; return { st: 'limite' }; } pensaIndo = true;
+  try {
+    let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
+    await fechaDia(); const r = await gemini(instrucao({ ...b, evento: ev })); cota.n++; cota.st = ''; const passos = passosOk(r?.passos); if (!passos.length) passos.push({ a: 'fica', s: 20 });
+    alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); alma.fiz.push(fezT(passos)); alma.fiz = alma.fiz.slice(-12); guardaAlma();
+    return { passos, volto: lim1(r.volto, 90, 600, 200), corpo: alma.corpo };
+  } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: 3 }[q] || 3) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
+}
+async function mudaChave(b) {
+  const k = String(b.chave || '').trim(); if (!k) { fs.rmSync(CHAVE, { force: true }); cota.st = ''; cota.ate = 0; return { msg: 'Chave retirada. O Moto fica quieto.', alma: almaInfo() }; } if (!/^[\w.-]{20,200}$/.test(k)) throw 'Isso não parece uma chave do Gemini';
+  try { await gemini('Responda só com JSON: {"ok":true}', k); } catch (e) { if (e === 'recusada') throw 'O Google recusou essa chave. Confere se copiou inteira.'; if (e === 'rede') throw 'O Moto está sem internet'; if (e !== 'limite') throw 'O Google não respondeu direito. Tenta de novo daqui a pouco.'; }
+  fs.writeFileSync(CHAVE, k, { mode: 0o600 }); cota.st = ''; cota.ate = 0; return { msg: 'Pronto, o Moto já pode pensar', alma: almaInfo() };
+}
+// copia para o celular do dono, sem mostrar o que tem dentro. so volta se este Moto ainda nao viveu nada
+const levaAlma = async () => alma ? { copia: zlib.gzipSync(JSON.stringify(alma)).toString('base64') } : { copia: '' };
+async function trazAlma(b) { if (alma) throw 'Este Moto já tem a vida dele'; let x; try { x = JSON.parse(zlib.gunzipSync(Buffer.from(String(b.copia || ''), 'base64'), { maxOutputLength: 4e6 })); } catch {} if (!x?.nasceu || !Array.isArray(x.mem) || !Array.isArray(x.dias) || !Array.isArray(x.raizes) || !Array.isArray(x.fiz) || !x.corpo) throw 'A cópia não abriu'; alma = x; guardaAlma(); return { msg: 'Ele voltou', alma: almaInfo() }; }
+// por que a tela do painel apagou, para nao precisar adivinhar
+let apagou = [];
+
 const melhora = async () => { const r = await roda('bash', [path.join(AQUI, 'homedesk.sh'), 'baixar'], 180000); if (!r.ok) throw ultima(r.so + r.se) || 'Não consegui atualizar'; setTimeout(() => process.exit(0), 2500); return ultima(r.so); };
 // ---------- o Moto se atualiza sozinho ----------
 // So de madrugada e com tudo parado. Se a versao nova nao ligar, o homedesk.sh volta a de antes.
@@ -535,6 +657,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
+  pensa: async b => pensar(b), chaveia: mudaChave, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   renova: async () => { if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; renova = Date.now(); return { msg: 'Pedi para o Moto se atualizar' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
@@ -556,7 +679,7 @@ const daqui = ip => { ip = ip.replace(/^::ffff:/, ''); return ip === '::1' || /^
 const erros = new Map();
 const freio = ip => { const e = erros.get(ip); return e && e.n >= 5 && Date.now() < e.ate ? Math.ceil((e.ate - Date.now()) / 1000) : 0; };
 const papelDe = q => { const t = (q.headers.cookie || '').match(/(?:^|; )hd=([0-9a-f]{64})/); const s = t && conf.sessoes[hash(t[1])]; return s && s.ate > Date.now() ? s.papel : null; };
-const corpo = q => new Promise((ok, no) => { let s = ''; q.on('data', d => { s += d; if (s.length > 20000) { no('Grande demais'); q.destroy(); } }); q.on('end', () => { try { ok(JSON.parse(s || '{}') || {}); } catch { no('Pedido inválido'); } }); q.on('error', no); });
+const corpo = q => new Promise((ok, no) => { let s = ''; q.on('data', d => { s += d; if (s.length > 120000) { no('Grande demais'); q.destroy(); } }); q.on('end', () => { try { ok(JSON.parse(s || '{}') || {}); } catch { no('Pedido inválido'); } }); q.on('error', no); });
 const ARQ = { '/': ['tela.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/icone.png': ['icone.png', 'image/png'], '/manifest.json': ['manifest.json', 'application/manifest+json'] };
 const srv = http.createServer(async (q, r) => {
   const manda2 = (c, o, h = {}) => { r.writeHead(c, { 'content-type': 'application/json', 'cache-control': 'no-store', ...h }); r.end(JSON.stringify(o)); };
@@ -580,7 +703,7 @@ const srv = http.createServer(async (q, r) => {
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
-    if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?(?:&a=(\d{1,9}))?(?:&f=(-?\d{1,3}))?$/); if (z) { visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; if (z[4]) alPegou = +z[4]; if (z[5] && +z[5] !== conf.fuso) { conf.fuso = +z[5]; conf.alRev++; guarda(); } } return manda2(200, await painelDados(papel)); }
+    if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?(?:&a=(\d{1,9}))?(?:&f=(-?\d{1,3}))?(?:&q=([a-z]{1,10}))?$/); if (z) { visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; if (z[4]) alPegou = +z[4]; if (z[6]) apagou = [{ em: Date.now(), t: z[6] }, ...apagou].slice(0, 6); if (z[5] && +z[5] !== conf.fuso) { conf.fuso = +z[5]; conf.alRev++; guarda(); } } return manda2(200, await painelDados(papel)); }
     if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(() => null); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/alarmes') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono' }); const k = (q.url.split('?ok=')[1] || '').match(/^\d{1,9}$/)?.[0]; if (k) alPegou = +k; return manda2(200, alarmeInfo()); }
