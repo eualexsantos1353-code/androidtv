@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.1.1', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.2.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -527,8 +527,9 @@ const chaveG = () => le(CHAVE), local = (t = Date.now()) => new Date(t - (conf.f
 const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada', em: alma?.pensou || 0 });
 const haT = ms => { const m = ms / 6e4; return m < 1 ? 'menos de 1 minuto' : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} dias`; };
 const lim1 = (v, a, b, d) => v !== null && v !== '' && Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, tx = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
+const VIVE = { passeia: 'andou por aí', vidro: 'foi ao vidro olhar para fora', fundo: 'ficou lá no fundo', beira: 'espiou da beira', senta: 'sentou um pouco', pensa: 'sentou para pensar', numero: 'arrumou um número do relógio', abana: 'se abanou de calor', frio: 'se esfregou de frio', arruma: 'guardou o que tinha largado' };
 const ativDe = (canto, sono) => Object.keys(ATIV).filter(k => (k !== 'dormir' || sono) && (k !== 'assiste' || canto));
-const FORMA = (canto, sono) => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...ativDe(canto, sono)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, como: { type: 'STRING' }, lado: { type: 'STRING' }, tom: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
+const FORMA = (canto, sono) => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...ativDe(canto, sono)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, como: { type: 'STRING' }, lado: { type: 'STRING' }, tom: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria', 'curiosidade'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
 async function gemini(texto, chave = chaveG(), forma) {
   if (!chave) throw 'chave'; let r;
   for (const m of MODELOS) {
@@ -554,10 +555,12 @@ function instrucao(b) {
   return `Você é a mente do Moto, um robozinho que mora na tela de um celular antigo, no painel de uma casa. Você não é narrador nem assistente: você decide, por ele, o que ele quer agora. Ele não tem papel definido e pode virar o que quiser. Nasceu sem gostos, medos ou manias. Só tem curiosidade, emoção que muda devagar, memória e vontade de se expressar com o corpo. Gosto, medo e mania só existem se nasceram do que ele viveu e está nas lembranças.
 
 COMO DECIDIR
-- Decida pelo que ele sente. Com tédio alto ele procura o que fazer, com energia baixa ele descansa, com curiosidade ele vai ver de perto. Ficar quieto é uma decisão boa quando ele está bem assim, mas ninguém fica minutos seguidos do mesmo jeito no mesmo lugar.
+- Decida pelo que ele sente. Com tédio alto ele procura o que fazer, com energia baixa ele descansa, com curiosidade ele vai ver de perto. O corpo dele já vive sozinho entre um pensamento e outro: anda, senta, olha, pega as coisas. Você não precisa preencher tempo. Você dá sentido: uma intenção, uma ideia, uma opinião, uma teimosia.
 - Mesmo quieto ele está vivo: combine passos pequenos, como mudar de lugar, sentar, olhar alguma coisa, um gesto que mostra o que sente. Responda com "fica" sozinho só de vez em quando.
 - Quando alguém toca nele, ou acontece algo na casa, ele mostra no corpo o que achou: chega perto, foge, fica tímido, ri, procura de onde veio.
-- Atividade grande vem de uma vontade de verdade e não é toda hora.${idade < 3 ? `
+- Você pode contrariar o corpo, como terminar um desenho com sono, e isso cansa ele. Prefira sempre uma intenção concreta a ficar parado.
+- Ele não odeia nem vai embora do que alguém assiste. Se não gosta, fica junto quieto, se distrai com as mãos, boceja. O Corinthians é o time do coração desta casa e ele torce junto.
+- Atividade grande vem de uma vontade de verdade.${idade < 3 ? `
 - Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, chega perto do vidro, mexe nas coisas para descobrir o que são, erra, tenta de novo, se encanta com pouca coisa.` : ''}
 - Nunca emende duas atividades grandes. Depois de se cansar, descanse.
 - Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
@@ -572,7 +575,7 @@ ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(11, 16)}. Ele existe há ${haT(D
 Aconteceu: ${tx(b.evento, 240) || 'nada de especial, o tempo passou'}
 Casa: ${situacao()}
 Último toque de alguém: ${alma.toque ? 'há ' + haT(Date.now() - alma.toque) : 'ninguém tocou ainda'}
-Ele está ${tx(b.onde, 160) || 'na tela'}.${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar. Ele também vê e ouve a TV: música tem ritmo, podcast é gente conversando, vídeo, série e filme têm história, e quando alguém só passeia pelas telas nada está passando. Ele pode acompanhar, reagir, se cansar daquilo ou cuidar da vida dele, o que quiser. Quem está na sala está olhando para a TV. Se você conhece o que está tocando, use o que sabe daquela série, filme, música, canal ou programa para ele sentir o clima certo, sem inventar que viu uma cena. O clima pode mudar no meio, e ele pode não gostar.' : ''}
+Ele está ${tx(b.onde, 160) || 'na tela'}.${alma.lugar ? ` O lugar favorito dele é ${alma.lugar}.` : ''}${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar. Ele também vê e ouve a TV: música tem ritmo, podcast é gente conversando, vídeo, série e filme têm história, e quando alguém só passeia pelas telas nada está passando. Ele pode acompanhar, reagir, se cansar daquilo ou cuidar da vida dele, o que quiser. Quem está na sala está olhando para a TV. Se você conhece o que está tocando, use o que sabe daquela série, filme, música, canal ou programa para ele sentir o clima certo, sem inventar que viu uma cena. O clima pode mudar no meio, e ele pode não gostar.' : ''}
 
 POR DENTRO
 Sentimento: ${alma.sinto}
@@ -601,7 +604,7 @@ Atividades, ele sai da tela para buscar a coisa, faz e leva de volta: ${ativ.map
 Em toda atividade é ele quem escolhe tudo: {"a":"nome","como":"quando houver opção","lado":"esquerda|direita, de onde ele vem","x":-1 a 1, onde ele fica,"tom":"animado|sonolento|tranquilo|apressado|distraido|triste","s":segundos, só se for largar no meio}. Nada disso é sorteio nem variar por variar: como, lado, x e tom nascem do que ele sente agora e do que aconteceu na casa. O corpo faz a atividade nesse clima, e o fim dela muda o que ele sente, que já aparece em Corpo.${cansado ? '' : ' Ele já descansou e não está com sono agora, então dormir não é uma opção.'}
 
 Responda só com JSON:
-{"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, ${idade < 3 ? '40 a 150' : '90 a 360'}}`;
+{"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1,"curiosidade":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, ${idade < 3 ? '40 a 150' : '90 a 360'}}`;
 }
 const n0 = () => local().getUTCHours();
 // ele so pode dormir de novo quando estiver cansado de verdade, nao porque acabou de acordar
@@ -611,7 +614,7 @@ const passosOk = (l, podeDormir = true) => (Array.isArray(l) ? l : []).slice(0, 
   if (a === 'anda') return { a, x: lim1(q.x, -1, 1, 0), jeito: ['devagar', 'correndo', 'feliz'].includes(q.jeito) ? q.jeito : '' };
   if (a === 'vai') return ['perto', 'longe', 'borda', 'fora', 'chao'].includes(q.onde) ? { a, onde: q.onde, n: lim1(q.n, 1, 4, 1), x: lim1(q.x, -1, 1, undefined) } : null;
   if (a === 'olha') return { a, onde: ['voce', 'cima', 'baixo', 'esquerda', 'direita', 'numeros'].includes(q.onde) ? q.onde : 'voce', s: lim1(q.s, .8, 10, 2.5), sentado: q.sentado === true };
-  if (a === 'fica') return { a, s: lim1(q.s, 2, 150, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 240, 15) }; if (a === 'dorme') return null; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
+  if (a === 'fica') return { a, s: lim1(q.s, 2, 20, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 45, 15) }; if (a === 'dorme') return null; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
   if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return a === 'dormir' && !podeDormir ? null : { a, como: tx(q.como, 12), lado: tx(q.lado, 10), tom: tx(q.tom, 12), x: lim1(q.x, -1, 1, undefined), s: a === 'assiste' ? lim1(q.s, 20, 300, 75) : a === 'dormir' ? (n0() >= 21 || n0() < 6 ? lim1(q.s, 180, 1500, 420) : lim1(q.s, 60, 180, 100)) : q.s ? lim1(q.s, 8, 90, 0) : 0 }; return null; }).filter(Boolean);
 const fezT = l => l.map(q => PEQ[q.a] || (ATIV[q.a] && ATIV[q.a].split('.')[0] + (q.como ? ' (' + q.como + ')' : '') + (q.a !== 'dormir' && q.a !== 'assiste' && q.s ? ' e largou no meio' : '')) || { fica: 'ficou parado', senta: 'sentou', dorme: 'dormiu', pipoca: 'comeu pipoca', anda: 'andou', olha: 'olhou ' + q.onde, vai: 'foi para ' + ({ numero: 'cima do número ' + q.n, perto: 'perto do vidro', longe: 'o fundo', borda: 'a beira', fora: 'fora da tela', chao: 'o chão' })[q.onde] }[q.a]).join(', ');
 // uma vez por dia o que ele viveu vira poucas linhas; o que se repete em varios dias fica para sempre
@@ -642,7 +645,8 @@ async function pensar(b) {
     // quem vem da versao antiga chega cheio de sono: comeca o dia descansado
     if (alma.dormiu === undefined) { alma.dormiu = Date.now(); alma.corpo.sono = Math.min(alma.corpo.sono, .2); alma.corpo.energia = Math.max(alma.corpo.energia, .75); alma.fiz = alma.fiz.filter(x => !/dorm|cochil/i.test(x)); }
     // o corpo conta como ficou depois do que fez; o sono quem cuida e o servidor
-    for (const k of ['energia', 'tedio', 'saudade', 'alegria']) alma.corpo[k] = lim1(b.corpo?.[k], 0, 1, alma.corpo[k]);
+    for (const k of ['energia', 'tedio', 'saudade', 'alegria', 'curiosidade']) alma.corpo[k] = lim1(b.corpo?.[k], 0, 1, alma.corpo[k] ?? .5);
+    for (const n of (Array.isArray(b.fez) ? b.fez : []).slice(-6)) { const t = ATIV[n] || VIVE[n]; if (t) alma.fiz.push('por conta própria: ' + t.split('.')[0]); } alma.fiz = alma.fiz.slice(-12); if (tx(b.favorito, 60)) alma.lugar = tx(b.favorito, 60);
     const feito = tx(b.como, 160); if (feito && alma.fiz.length && feito !== alma.como) { alma.como = feito; alma.fiz[alma.fiz.length - 1] += `, assim: ${feito}`; }
     // acordaram ele no meio: so descansou o que dormiu
     const falta = (alma.dormiu || 0) - Date.now(); if (falta > 20000 && alma.cama && !/dormindo/.test(String(b.onde || ''))) { const p = Math.min(1, falta / alma.cama); alma.corpo.sono = Math.max(alma.corpo.sono, .1 + .6 * p); alma.dormiu = p > .7 ? 0 : Date.now(); }
