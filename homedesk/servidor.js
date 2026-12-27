@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.0.2', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.1.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -84,12 +84,12 @@ function leTv(novo) {
   return tvIndo ||= (async () => {
     const estado = await tvConecta(), n = { estado, ip: tvIp() };
     if (estado === 'ok') {
-      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`].join(`; echo ${SEP}; `)], 9000);
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
       n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null;
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
       n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
-      let pk = '', cur = null; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120) }; } }
+      let ses = '', pk = '', cur = null, marca = ''; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/media3\.session\.id\.([\w-]*)/)) && !/package=/.test(l)) { marca = m[1]; continue; } if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; ses = marca; marca = ''; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120), ...(/^app\.lumen\.tube/.test(pk) && { tipo: /video/.test(ses) ? 'video' : ses ? (/, null\s*$/.test(m[1]) ? 'audio' : 'musica') : '' }) }; } }
       lePedidos(p[8]).catch(() => {}); leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0);
       const macs = [...(p[5] || '').matchAll(/link\/ether ([0-9a-f:]{17})/g)].map(m => m[1]).filter(m => m !== '02:00:00:00:00:00');
       if (macs.length && macs.join() !== conf.macs.join()) { conf.macs = macs; guarda(); }
@@ -518,7 +518,7 @@ const DA_TV = {
 // O corpo mora no painel e reage na hora. Aqui ele pensa: recebe o que percebe, o que sente e o que lembra, e decide.
 // O que ele pensa e lembra fica so neste arquivo. Nenhuma tela mostra, e nada aqui apaga.
 const ALMA = path.join(DIR, 'alma.json'), CHAVE = path.join(DIR, 'gemini'), GEM = process.env.HD_GEM || 'https://generativelanguage.googleapis.com', MODELOS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
-const ATIV = {bola:'jogar bola',violao:'tocar violão',fone:'dançar com fone de ouvido',livro:'ler um livro',game:'jogar videogame',desenha:'desenhar',cafe:'tomar café',skate:'andar de skate',corda:'pular corda',ginastica:'fazer ginástica',halter:'malhar',bolhas:'fazer bolha de sabão',planta:'cuidar da planta',borboleta:'seguir uma borboleta',balao:'voar de balão',sobe:'subir nos números do relógio',empurra:'empurrar um número',limpa:'limpar um número sujo',arruma:'arrumar um número torto',perto:'chegar bem perto do vidro',esconde:'se esconder',espelho:'se olhar no espelho',lua:'olhar a lua (só de noite)',agua:'beber água',frio:'se enrolar no cobertor',dentes:'escovar os dentes',chuva:'brincar na chuva',trovao:'olhar a chuva pelo vidro',cochilo:'cochilar em pé'};
+const ATIV = { cafe: 'tomar café. como: ali, senta ou passeando', violao: 'tocar violão', livro: 'ler', game: 'jogar videogame', fone: 'dançar com fone de ouvido', desenha: 'desenhar', assiste: 'acompanhar o que passa na TV. como: ri (comédia), medo (terror, suspense), chora (drama, tristeza), torce (esporte), acao (ação, aventura, luta), curioso (documentário, investigação, aula, notícia), danca (música animada), canta (música que ele quer cantar), escuta (podcast, conversa), encanta (romance, coisa fofa, desenho), fome (comida, receita), tedio (não está gostando), espera (pausado), escolhe (alguém passeando pelas telas)', dormir: 'ir dormir. como: cama, pufe, cabaninha ou beirada' };
 const PEQ = {acena:'acenar',acenaDuas:'acenar com as duas mãos',inclina:'inclinar a cabeça, curioso ou em dúvida',ombros:'encolher os ombros, não sei',pezinho:'bater o pezinho, impaciente',abraco:'abraçar o próprio corpo, frio, medo ou carência',aponta:'apontar e conferir se a pessoa viu',joelhos:'sentar abraçando os joelhos e balançar',respira:'respirar fundo',treme:'tremer de leve',costas:'virar de costas magoado e espiar',calcanhar:'pulinhos de calcanhar, alegria contida',suspira:'suspirar',boceja:'bocejar',espreguica:'se espreguiçar',timido:'ficar tímido',risada:'dar risada',tristinho:'murchar triste',cocaCabeca:'coçar a cabeça',queixo:'mão no queixo, pensando',espia:'espiar de lado',balanca:'se balançar',danca:'dançar um pouco',pulinho:'dar um pulo',pirueta:'fazer uma pirueta',olhaMao:'olhar a própria mão',ceu:'olhar para o alto',tamborila:'tamborilar os dedos'};
 let alma = null; for (const f of [ALMA, ALMA + '.antes']) { try { const x = JSON.parse(fs.readFileSync(f, 'utf8')); if (x?.nasceu) { alma = x; break; } } catch {} }
 const cota = { dia: '', n: 0, ate: 0, st: '' }; let pensaIndo = false;
@@ -527,7 +527,8 @@ const chaveG = () => le(CHAVE), local = (t = Date.now()) => new Date(t - (conf.f
 const almaInfo = () => ({ nasceu: !!alma, chave: !!chaveG(), st: !chaveG() ? 'chave' : cota.st || 'ligada', em: alma?.pensou || 0 });
 const haT = ms => { const m = ms / 6e4; return m < 1 ? 'menos de 1 minuto' : m < 60 ? `${Math.round(m)} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} dias`; };
 const lim1 = (v, a, b, d) => v !== null && v !== '' && Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d, tx = (v, n) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '';
-const FORMA = () => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'dorme', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...Object.keys(ATIV)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
+const ativDe = (canto, sono) => Object.keys(ATIV).filter(k => (k !== 'dormir' || sono) && (k !== 'assiste' || canto));
+const FORMA = (canto, sono) => ({ type: 'OBJECT', required: ['sinto', 'passos', 'corpo', 'volto'], properties: { sinto: { type: 'STRING' }, passos: { type: 'ARRAY', minItems: 1, maxItems: 6, items: { type: 'OBJECT', required: ['a'], properties: { a: { type: 'STRING', enum: ['fica', 'senta', 'anda', 'olha', 'vai', 'pipoca', ...Object.keys(PEQ), ...ativDe(canto, sono)] }, onde: { type: 'STRING' }, x: { type: 'NUMBER' }, n: { type: 'INTEGER' }, s: { type: 'NUMBER' }, jeito: { type: 'STRING' }, como: { type: 'STRING' }, lado: { type: 'STRING' }, tom: { type: 'STRING' }, sentado: { type: 'BOOLEAN' } } } }, corpo: { type: 'OBJECT', properties: Object.fromEntries(['energia', 'sono', 'tedio', 'saudade', 'alegria'].map(k => [k, { type: 'NUMBER' }])) }, lembranca: { type: 'STRING' }, volto: { type: 'NUMBER' } } });
 async function gemini(texto, chave = chaveG(), forma) {
   if (!chave) throw 'chave'; let r;
   for (const m of MODELOS) {
@@ -537,12 +538,19 @@ async function gemini(texto, chave = chaveG(), forma) {
   if (r.status === 429) throw 'limite'; if (r.status === 400 || r.status === 401 || r.status === 403) { const q = await r.text(); if (/API.?key|PERMISSION|UNAUTH/i.test(q)) throw 'recusada'; if (forma) return gemini(texto, chave); console.error(`gemini ${r.status}: ${q.slice(0, 300)}`); throw 'fora'; } if (!r.ok) { console.error('gemini ' + r.status); throw 'fora'; }
   const j = await r.json(), t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''); try { const x = JSON.parse(t.replace(/^```(?:json)?|```$/g, '').trim()); return Array.isArray(x) ? x[0] : x; } catch { console.error(`gemini sem resposta: ${j.candidates?.[0]?.finishReason || j.promptFeedback?.blockReason || '?'}, ${t.length} letras`); throw 'fora'; }
 }
+// o que esta acontecendo na TV, do jeito que alguem na sala perceberia
+function naTv(t, q) {
+  const app = t.app?.nome || '', onde = `TV ligada${app ? ' no ' + app : ''}`;
+  if (!q?.titulo) return /^(Lumen|Vibe|YouTube)$/.test(app) ? `${onde}, sem nada tocando: alguém está passeando pelas telas, escolhendo` : onde;
+  const o = q.tipo === 'video' ? 'um vídeo' : q.tipo === 'musica' ? 'uma música' : q.tipo === 'audio' ? 'só áudio, música ou podcast (dá para saber pelo nome)' : q.id === APP ? (/^Filme/.test(q.sub || '') ? 'um filme' : 'uma série') : 'alguma coisa', p = q.dur ? Math.round((q.dur - q.pos) / 6e4) : 0;
+  return `${onde}, ${q.toca ? 'tocando' : 'pausado em'} ${o}: ${tx(q.titulo, 80)}${q.sub ? ` (${tx(q.sub, 80)})` : ''}${p > 0 ? `, faltam ${p} min` : ''}`;
+}
 function situacao() {
   const c = pcfg(), t = tv, on = t.estado === 'ok' && t.acesa, q = t.toca, chove = tempo && [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(tempo.cod), j = jogosDia().find(x => x.fase === 'jogando' || x.fase === 'intervalo');
-  return [on ? `TV ligada${t.app?.nome ? ' em ' + t.app.nome : ''}${q?.titulo ? `, passando ${tx(q.titulo, 60)}${q.toca ? '' : ' (pausado)'}` : ''}` : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}` : '', bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
+  return [on ? naTv(t, q) : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}` : '', bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
 }
 function instrucao(b) {
-  const c = alma.corpo, idade = Math.floor((Date.now() - alma.nasceu) / 864e5), n = local(), canto = b.area === 'canto', l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
+  const c = alma.corpo, idade = Math.floor((Date.now() - alma.nasceu) / 864e5), n = local(), canto = b.area === 'canto', noite = n0() >= 21 || n0() < 6, cansado = podeSono(), ativ = Object.entries(ATIV).filter(([k]) => (k !== 'dormir' || cansado) && (k !== 'assiste' || canto)), l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
   return `Você é a mente do Moto, um robozinho que mora na tela de um celular antigo, no painel de uma casa. Você não é narrador nem assistente: você decide, por ele, o que ele quer agora. Ele não tem papel definido e pode virar o que quiser. Nasceu sem gostos, medos ou manias. Só tem curiosidade, emoção que muda devagar, memória e vontade de se expressar com o corpo. Gosto, medo e mania só existem se nasceram do que ele viveu e está nas lembranças.
 
 COMO DECIDIR
@@ -550,7 +558,7 @@ COMO DECIDIR
 - Mesmo quieto ele está vivo: combine passos pequenos, como mudar de lugar, sentar, olhar alguma coisa, um gesto que mostra o que sente. Responda com "fica" sozinho só de vez em quando.
 - Quando alguém toca nele, ou acontece algo na casa, ele mostra no corpo o que achou: chega perto, foge, fica tímido, ri, procura de onde veio.
 - Atividade grande vem de uma vontade de verdade e não é toda hora.${idade < 3 ? `
-- Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, sobe nos números, mexe nas coisas para descobrir o que são, erra, se cansa rápido e cochila.` : ''}
+- Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, chega perto do vidro, mexe nas coisas para descobrir o que são, erra, se cansa rápido e cochila.` : ''}
 - Nunca emende duas atividades grandes. Depois de se cansar, descanse.
 - Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
 - Não repita o que está em FEZ HÁ POUCO, a não ser que ele esteja apegado àquilo por um motivo.
@@ -564,7 +572,7 @@ ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(11, 16)}. Ele existe há ${haT(D
 Aconteceu: ${tx(b.evento, 240) || 'nada de especial, o tempo passou'}
 Casa: ${situacao()}
 Último toque de alguém: ${alma.toque ? 'há ' + haT(Date.now() - alma.toque) : 'ninguém tocou ainda'}
-Ele está ${tx(b.onde, 160) || 'na tela'}.${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar.' : ''}
+Ele está ${tx(b.onde, 160) || 'na tela'}.${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar. Ele também vê e ouve a TV: música tem ritmo, podcast é gente conversando, vídeo, série e filme têm história, e quando alguém só passeia pelas telas nada está passando. Ele pode acompanhar, reagir, se cansar daquilo ou cuidar da vida dele, o que quiser. Quem está na sala está olhando para a TV. Se você conhece o que está tocando, use o que sabe daquela série, filme, música, canal ou programa para ele sentir o clima certo, sem inventar que viu uma cena. O clima pode mudar no meio, e ele pode não gostar.' : ''}
 
 POR DENTRO
 Sentimento: ${alma.sinto}
@@ -581,28 +589,31 @@ ${alma.mexeu ? `Faz ${haT(Date.now() - alma.mexeu)} que ele não muda de lugar n
 O QUE O CORPO SABE FAZER
 {"a":"fica","s":4 a 120} parado em pé
 {"a":"senta","s":5 a 180}
-{"a":"dorme","s":30 a 600}
 {"a":"anda","x":-1 a 1 (esquerda a direita),"jeito":"normal|devagar|correndo|feliz"}
 {"a":"olha","onde":"voce|cima|baixo|esquerda|direita${canto ? '' : '|numeros'}","s":1 a 8,"sentado":true ou false}
-${canto ? '{"a":"vai","onde":"borda"} meio escondido na beira direita\n{"a":"vai","onde":"longe"} no fundo, pequenininho\n{"a":"vai","onde":"fora"} sai da tela até decidir voltar\n{"a":"vai","onde":"chao","x":-1 a 1} volta para o canto\n{"a":"pipoca","s":10 a 120} senta e come pipoca vendo a TV' : `{"a":"vai","onde":"numero","n":1 a 4} pula para cima de um número do relógio e fica sentado lá
-{"a":"vai","onde":"perto","x":-1 a 1} vem colado no vidro, bem grande
+${canto ? '{"a":"vai","onde":"borda"} meio escondido na beira direita\n{"a":"vai","onde":"longe"} no fundo, pequenininho\n{"a":"vai","onde":"fora"} sai da tela até decidir voltar\n{"a":"vai","onde":"chao","x":-1 a 1} volta para o canto\n{"a":"pipoca","s":10 a 120} senta e come pipoca vendo a TV' : `{"a":"vai","onde":"perto","x":-1 a 1} vem colado no vidro, bem grande
 {"a":"vai","onde":"longe","x":-1 a 1} vai lá para o fundo, pequenininho
 {"a":"vai","onde":"borda","x":-1 ou 1} meio escondido na beira, espiando
 {"a":"vai","onde":"fora","x":-1 ou 1} sai da tela, ninguém vê ele até ele decidir voltar
 {"a":"vai","onde":"chao","x":-1 a 1} volta para o chão`}
 Gestos, {"a":"nome"}: ${Object.entries(PEQ).map(([k, v]) => `${k} (${v})`).join(', ')}
-${canto ? '' : `Atividades grandes, {"a":"nome","s":segundos, só se for largar no meio}: ${Object.entries(ATIV).map(([k, v]) => `${k} (${v})`).join(', ')}`}
+Atividades, ele sai da tela para buscar a coisa, faz e leva de volta: ${ativ.map(([k, v]) => `${k} (${v})`).join(', ')}
+Em toda atividade é ele quem escolhe tudo: {"a":"nome","como":"quando houver opção","lado":"esquerda|direita, de onde ele vem","x":-1 a 1, onde ele fica,"tom":"animado|sonolento|tranquilo|apressado|distraido|triste","s":segundos, só se for largar no meio}. Mude as escolhas de uma vez para a outra, conforme o que ele sente.${cansado ? '' : ' Ele já descansou e não está com sono agora, então dormir não é uma opção.'}
 
 Responda só com JSON:
 {"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, ${idade < 3 ? '40 a 150' : '90 a 360'}}`;
 }
-const passosOk = l => (Array.isArray(l) ? l : []).slice(0, 6).map(q => { const a = q?.a;
+const n0 = () => local().getUTCHours();
+// ele so pode dormir de novo quando estiver cansado de verdade, nao porque acabou de acordar
+const descansado = () => Date.now() - (alma.dormiu || 0) < (n0() >= 21 || n0() < 6 ? 20 : 90) * 60000;
+const podeSono = () => alma.corpo.sono > .55 && !descansado();
+const passosOk = (l, podeDormir = true) => (Array.isArray(l) ? l : []).slice(0, 6).map(q => { const a = q?.a;
   if (a === 'anda') return { a, x: lim1(q.x, -1, 1, 0), jeito: ['devagar', 'correndo', 'feliz'].includes(q.jeito) ? q.jeito : '' };
-  if (a === 'vai') return ['numero', 'perto', 'longe', 'borda', 'fora', 'chao'].includes(q.onde) ? { a, onde: q.onde, n: lim1(q.n, 1, 4, 1), x: lim1(q.x, -1, 1, undefined) } : null;
+  if (a === 'vai') return ['perto', 'longe', 'borda', 'fora', 'chao'].includes(q.onde) ? { a, onde: q.onde, n: lim1(q.n, 1, 4, 1), x: lim1(q.x, -1, 1, undefined) } : null;
   if (a === 'olha') return { a, onde: ['voce', 'cima', 'baixo', 'esquerda', 'direita', 'numeros'].includes(q.onde) ? q.onde : 'voce', s: lim1(q.s, .8, 10, 2.5), sentado: q.sentado === true };
-  if (a === 'fica') return { a, s: lim1(q.s, 2, 150, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 240, 15) }; if (a === 'dorme') return { a, s: lim1(q.s, 20, 900, 90) }; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
-  if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return { a, s: q.s ? lim1(q.s, 4, 60, 0) : 0 }; return null; }).filter(Boolean);
-const fezT = l => l.map(q => PEQ[q.a] || (ATIV[q.a] && ATIV[q.a] + (q.s ? ' e largou no meio' : '')) || { fica: 'ficou parado', senta: 'sentou', dorme: 'dormiu', pipoca: 'comeu pipoca', anda: 'andou', olha: 'olhou ' + q.onde, vai: 'foi para ' + ({ numero: 'cima do número ' + q.n, perto: 'perto do vidro', longe: 'o fundo', borda: 'a beira', fora: 'fora da tela', chao: 'o chão' })[q.onde] }[q.a]).join(', ');
+  if (a === 'fica') return { a, s: lim1(q.s, 2, 150, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 240, 15) }; if (a === 'dorme') return null; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
+  if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return a === 'dormir' && !podeDormir ? null : { a, como: tx(q.como, 12), lado: tx(q.lado, 10), tom: tx(q.tom, 12), x: lim1(q.x, -1, 1, undefined), s: a === 'assiste' ? lim1(q.s, 20, 300, 75) : a === 'dormir' ? lim1(q.s, 180, 1500, 420) : q.s ? lim1(q.s, 8, 90, 0) : 0 }; return null; }).filter(Boolean);
+const fezT = l => l.map(q => PEQ[q.a] || (ATIV[q.a] && ATIV[q.a].split('.')[0] + (q.como ? ' (' + q.como + ')' : '') + (q.a !== 'dormir' && q.a !== 'assiste' && q.s ? ' e largou no meio' : '')) || { fica: 'ficou parado', senta: 'sentou', dorme: 'dormiu', pipoca: 'comeu pipoca', anda: 'andou', olha: 'olhou ' + q.onde, vai: 'foi para ' + ({ numero: 'cima do número ' + q.n, perto: 'perto do vidro', longe: 'o fundo', borda: 'a beira', fora: 'fora da tela', chao: 'o chão' })[q.onde] }[q.a]).join(', ');
 // uma vez por dia o que ele viveu vira poucas linhas; o que se repete em varios dias fica para sempre
 async function fechaDia() {
   const hoje = diaDe(Date.now()); if (!alma.dia) alma.dia = hoje; if (alma.dia === hoje) return; const velho = alma.mem.filter(m => diaDe(m.em) !== hoje);
@@ -627,9 +638,11 @@ async function pensar(b) {
   try {
     let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
     await fechaDia(); { // o corpo anda sozinho entre um pensamento e outro: parado da tedio, descanso devolve energia, a noite da sono
-      const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 22 || h < 6 ? .02 : -.004)); }
-    const r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA()); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos); if (!passos.length) passos.push({ a: 'fica', s: 20 });
-    alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); alma.fiz.push(fezT(passos)); if (!alma.mexeu || passos.some(q => q.a === 'vai' || q.a === 'anda' || q.a === 'pipoca' || ATIV[q.a])) alma.mexeu = Date.now(); alma.fiz = alma.fiz.slice(-12); guardaAlma();
+      const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 21 || h < 6 ? .02 : .003)); }
+    // acordaram ele no meio: so descansou o que dormiu
+    const falta = (alma.dormiu || 0) - Date.now(); if (falta > 20000 && alma.cama && !/dormindo/.test(String(b.onde || ''))) { const p = Math.min(1, falta / alma.cama); alma.corpo.sono = Math.max(alma.corpo.sono, .1 + .6 * p); alma.dormiu = p > .7 ? 0 : Date.now(); }
+    const sonoAntes = podeSono(), r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA(b.area === 'canto', sonoAntes)); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos, sonoAntes).filter(q => !ATIV[q.a] || ativDe(b.area === 'canto', sonoAntes).includes(q.a)); if (!passos.length) passos.push({ a: 'fica', s: 20 });
+    alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); if (passos.some(q => q.a === 'dormir')) { alma.cama = passos.find(q => q.a === 'dormir').s * 1000; alma.dormiu = Date.now() + alma.cama; alma.corpo.sono = .1; alma.corpo.energia = .85; } else if (descansado()) alma.corpo.sono = Math.min(alma.corpo.sono, .4); alma.fiz.push(fezT(passos)); if (!alma.mexeu || passos.some(q => q.a === 'vai' || q.a === 'anda' || q.a === 'pipoca' || ATIV[q.a])) alma.mexeu = Date.now(); alma.fiz = alma.fiz.slice(-12); guardaAlma();
     return { passos, volto: Math.max(ritmo(), Date.now() - alma.nasceu < 3 * 864e5 ? lim1(r.volto, 35, 180, 80) : lim1(r.volto, 80, 600, 180)), corpo: alma.corpo };
   } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: .7 }[q] || .7) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
 }
