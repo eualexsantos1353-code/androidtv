@@ -576,7 +576,7 @@ Ele está ${tx(b.onde, 160) || 'na tela'}.${canto ? ' A tela está mostrando o q
 
 POR DENTRO
 Sentimento: ${alma.sinto}
-Corpo (0 a 1): ${Object.entries(c).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}
+Corpo (0 a 1), já com o que a última coisa que ele fez deixou nele: ${Object.entries(c).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}${b.tenso > .35 ? ', tenso' : ''}
 Quem ele é até hoje: ${alma.eu || 'ainda não sabe'}
 O QUE FICOU PARA SEMPRE:
 ${alma.raizes.map(x => '- ' + x).join('\n') || '- nada ainda'}
@@ -598,7 +598,7 @@ ${canto ? '{"a":"vai","onde":"borda"} meio escondido na beira direita\n{"a":"vai
 {"a":"vai","onde":"chao","x":-1 a 1} volta para o chão`}
 Gestos, {"a":"nome"}: ${Object.entries(PEQ).map(([k, v]) => `${k} (${v})`).join(', ')}
 Atividades, ele sai da tela para buscar a coisa, faz e leva de volta: ${ativ.map(([k, v]) => `${k} (${v})`).join(', ')}
-Em toda atividade é ele quem escolhe tudo: {"a":"nome","como":"quando houver opção","lado":"esquerda|direita, de onde ele vem","x":-1 a 1, onde ele fica,"tom":"animado|sonolento|tranquilo|apressado|distraido|triste","s":segundos, só se for largar no meio}. Mude as escolhas de uma vez para a outra, conforme o que ele sente.${cansado ? '' : ' Ele já descansou e não está com sono agora, então dormir não é uma opção.'}
+Em toda atividade é ele quem escolhe tudo: {"a":"nome","como":"quando houver opção","lado":"esquerda|direita, de onde ele vem","x":-1 a 1, onde ele fica,"tom":"animado|sonolento|tranquilo|apressado|distraido|triste","s":segundos, só se for largar no meio}. Nada disso é sorteio nem variar por variar: como, lado, x e tom nascem do que ele sente agora e do que aconteceu na casa. O corpo faz a atividade nesse clima, e o fim dela muda o que ele sente, que já aparece em Corpo.${cansado ? '' : ' Ele já descansou e não está com sono agora, então dormir não é uma opção.'}
 
 Responda só com JSON:
 {"sinto":"o que ele sente agora, primeira pessoa, até 15 palavras","passos":[1 a 6 passos],"corpo":{"energia":0-1,"sono":0-1,"tedio":0-1,"saudade":0-1,"alegria":0-1, como ele fica depois, mudando pouco},"lembranca":"frase curta em primeira pessoa, só se valeu a pena guardar, senão vazio","volto":segundos até querer pensar de novo, ${idade < 3 ? '40 a 150' : '90 a 360'}}`;
@@ -639,6 +639,9 @@ async function pensar(b) {
     let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
     await fechaDia(); { // o corpo anda sozinho entre um pensamento e outro: parado da tedio, descanso devolve energia, a noite da sono
       const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 21 || h < 6 ? .02 : .003)); }
+    // o corpo conta como ficou depois do que fez; o sono quem cuida e o servidor
+    for (const k of ['energia', 'tedio', 'saudade', 'alegria']) alma.corpo[k] = lim1(b.corpo?.[k], 0, 1, alma.corpo[k]);
+    const feito = tx(b.como, 160); if (feito && alma.fiz.length && feito !== alma.como) { alma.como = feito; alma.fiz[alma.fiz.length - 1] += `, assim: ${feito}`; }
     // acordaram ele no meio: so descansou o que dormiu
     const falta = (alma.dormiu || 0) - Date.now(); if (falta > 20000 && alma.cama && !/dormindo/.test(String(b.onde || ''))) { const p = Math.min(1, falta / alma.cama); alma.corpo.sono = Math.max(alma.corpo.sono, .1 + .6 * p); alma.dormiu = p > .7 ? 0 : Date.now(); }
     const sonoAntes = podeSono(), r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA(b.area === 'canto', sonoAntes)); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos, sonoAntes).filter(q => !ATIV[q.a] || ativDe(b.area === 'canto', sonoAntes).includes(q.a)); if (!passos.length) passos.push({ a: 'fica', s: 20 });
