@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.1.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.1.1', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -558,7 +558,7 @@ COMO DECIDIR
 - Mesmo quieto ele está vivo: combine passos pequenos, como mudar de lugar, sentar, olhar alguma coisa, um gesto que mostra o que sente. Responda com "fica" sozinho só de vez em quando.
 - Quando alguém toca nele, ou acontece algo na casa, ele mostra no corpo o que achou: chega perto, foge, fica tímido, ri, procura de onde veio.
 - Atividade grande vem de uma vontade de verdade e não é toda hora.${idade < 3 ? `
-- Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, chega perto do vidro, mexe nas coisas para descobrir o que são, erra, se cansa rápido e cochila.` : ''}
+- Ele é recém-nascido, ${idade ? idade + 1 + 'º dia' : 'primeiro dia'} de vida. Tudo é novidade: explora a tela, chega perto do vidro, mexe nas coisas para descobrir o que são, erra, tenta de novo, se encanta com pouca coisa.` : ''}
 - Nunca emende duas atividades grandes. Depois de se cansar, descanse.
 - Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
 - Não repita o que está em FEZ HÁ POUCO, a não ser que ele esteja apegado àquilo por um motivo.
@@ -612,7 +612,7 @@ const passosOk = (l, podeDormir = true) => (Array.isArray(l) ? l : []).slice(0, 
   if (a === 'vai') return ['perto', 'longe', 'borda', 'fora', 'chao'].includes(q.onde) ? { a, onde: q.onde, n: lim1(q.n, 1, 4, 1), x: lim1(q.x, -1, 1, undefined) } : null;
   if (a === 'olha') return { a, onde: ['voce', 'cima', 'baixo', 'esquerda', 'direita', 'numeros'].includes(q.onde) ? q.onde : 'voce', s: lim1(q.s, .8, 10, 2.5), sentado: q.sentado === true };
   if (a === 'fica') return { a, s: lim1(q.s, 2, 150, 8) }; if (a === 'senta') return { a, s: lim1(q.s, 3, 240, 15) }; if (a === 'dorme') return null; if (a === 'pipoca') return { a, s: lim1(q.s, 6, 150, 30) };
-  if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return a === 'dormir' && !podeDormir ? null : { a, como: tx(q.como, 12), lado: tx(q.lado, 10), tom: tx(q.tom, 12), x: lim1(q.x, -1, 1, undefined), s: a === 'assiste' ? lim1(q.s, 20, 300, 75) : a === 'dormir' ? lim1(q.s, 180, 1500, 420) : q.s ? lim1(q.s, 8, 90, 0) : 0 }; return null; }).filter(Boolean);
+  if (Object.hasOwn(PEQ, a)) return { a }; if (Object.hasOwn(ATIV, a)) return a === 'dormir' && !podeDormir ? null : { a, como: tx(q.como, 12), lado: tx(q.lado, 10), tom: tx(q.tom, 12), x: lim1(q.x, -1, 1, undefined), s: a === 'assiste' ? lim1(q.s, 20, 300, 75) : a === 'dormir' ? (n0() >= 21 || n0() < 6 ? lim1(q.s, 180, 1500, 420) : lim1(q.s, 60, 180, 100)) : q.s ? lim1(q.s, 8, 90, 0) : 0 }; return null; }).filter(Boolean);
 const fezT = l => l.map(q => PEQ[q.a] || (ATIV[q.a] && ATIV[q.a].split('.')[0] + (q.como ? ' (' + q.como + ')' : '') + (q.a !== 'dormir' && q.a !== 'assiste' && q.s ? ' e largou no meio' : '')) || { fica: 'ficou parado', senta: 'sentou', dorme: 'dormiu', pipoca: 'comeu pipoca', anda: 'andou', olha: 'olhou ' + q.onde, vai: 'foi para ' + ({ numero: 'cima do número ' + q.n, perto: 'perto do vidro', longe: 'o fundo', borda: 'a beira', fora: 'fora da tela', chao: 'o chão' })[q.onde] }[q.a]).join(', ');
 // uma vez por dia o que ele viveu vira poucas linhas; o que se repete em varios dias fica para sempre
 async function fechaDia() {
@@ -639,6 +639,8 @@ async function pensar(b) {
     let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
     await fechaDia(); { // o corpo anda sozinho entre um pensamento e outro: parado da tedio, descanso devolve energia, a noite da sono
       const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 21 || h < 6 ? .02 : .003)); }
+    // quem vem da versao antiga chega cheio de sono: comeca o dia descansado
+    if (alma.dormiu === undefined) { alma.dormiu = Date.now(); alma.corpo.sono = Math.min(alma.corpo.sono, .2); alma.corpo.energia = Math.max(alma.corpo.energia, .75); alma.fiz = alma.fiz.filter(x => !/dorm|cochil/i.test(x)); }
     // o corpo conta como ficou depois do que fez; o sono quem cuida e o servidor
     for (const k of ['energia', 'tedio', 'saudade', 'alegria']) alma.corpo[k] = lim1(b.corpo?.[k], 0, 1, alma.corpo[k]);
     const feito = tx(b.como, 160); if (feito && alma.fiz.length && feito !== alma.como) { alma.como = feito; alma.fiz[alma.fiz.length - 1] += `, assim: ${feito}`; }
