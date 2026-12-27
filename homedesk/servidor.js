@@ -619,8 +619,10 @@ Responda só com JSON: {"dia":"até 3 frases curtas","raizes":["até 12 frases c
     const t = tx(r?.dia, 400); if (!t) throw 'fora'; alma.dias.push({ dia: alma.dia, t }); alma.dias = alma.dias.slice(-30); if (Array.isArray(r.raizes)) { const n = r.raizes.map(x => tx(x, 140)).filter(Boolean).slice(0, 12); if (n.length || !alma.raizes.length) alma.raizes = n; } if (tx(r.eu, 260)) alma.eu = tx(r.eu, 260); cota.n++; }
   alma.mem = alma.mem.filter(m => diaDe(m.em) === hoje); alma.dia = hoje; guardaAlma();
 }
+// divide o que resta da cota gratis ate as 22h, para ele nao apagar no meio da tarde
+const ritmo = () => { const l = local(), falta = Math.max(1800, (22 - l.getUTCHours()) * 3600 - l.getUTCMinutes() * 60); return Math.min(600, falta / Math.max(1, 400 - cota.n)); };
 async function pensar(b) {
-  if (b.toque) { if (alma) alma.toque = Date.now(); } if (!chaveG()) return { st: 'chave' }; if (pensaIndo) return { st: 'indo' }; const h = new Date().toISOString().slice(0, 10); if (cota.dia !== h) { cota.dia = h; cota.n = 0; }
+  if (b.toque) { if (alma) alma.toque = Date.now(); } if (!chaveG()) return { st: 'chave' }; if (pensaIndo) return { st: 'indo' }; const h = new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10); if (cota.dia !== h) { cota.dia = h; cota.n = 0; }
   if (Date.now() < cota.ate) return { st: cota.st }; if (cota.n >= 420) { cota.st = 'limite'; return { st: 'limite' }; } pensaIndo = true;
   try {
     let ev = b.evento; if (!alma) { alma = { nasceu: Date.now(), sinto: 'acabei de nascer, não sei o que é nada ainda', eu: '', corpo: { energia: .6, sono: .2, tedio: .1, saudade: 0, alegria: .5 }, mem: [], dias: [], raizes: [], fiz: [], toque: 0, dia: '' }; ev = 'acabei de nascer e abri os olhos pela primeira vez'; }
@@ -628,7 +630,7 @@ async function pensar(b) {
       const m = Math.min(60, (Date.now() - (alma.pensou || Date.now())) / 6e4), k = alma.corpo, h = local().getUTCHours(), som = (q, v) => { k[q] = Math.min(1, Math.max(0, k[q] + v)); }; som('tedio', m * .035); som('energia', m * .015); som('saudade', alma.toque ? m * .008 : 0); som('sono', m * (h >= 22 || h < 6 ? .02 : -.004)); }
     const r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA()); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos); if (!passos.length) passos.push({ a: 'fica', s: 20 });
     alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); alma.fiz.push(fezT(passos)); if (!alma.mexeu || passos.some(q => q.a === 'vai' || q.a === 'anda' || q.a === 'pipoca' || ATIV[q.a])) alma.mexeu = Date.now(); alma.fiz = alma.fiz.slice(-12); guardaAlma();
-    return { passos, volto: Date.now() - alma.nasceu < 3 * 864e5 ? lim1(r.volto, 35, 180, 80) : lim1(r.volto, 80, 600, 180), corpo: alma.corpo };
+    return { passos, volto: Math.max(ritmo(), Date.now() - alma.nasceu < 3 * 864e5 ? lim1(r.volto, 35, 180, 80) : lim1(r.volto, 80, 600, 180)), corpo: alma.corpo };
   } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: .7 }[q] || .7) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
 }
 async function mudaChave(b) {
