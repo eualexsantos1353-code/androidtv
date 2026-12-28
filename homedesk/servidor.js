@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.3.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.4.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -579,7 +579,8 @@ Ele está ${tx(b.onde, 160) || 'na tela'}.${alma.lugar ? ` O lugar favorito dele
 
 POR DENTRO
 Sentimento: ${alma.sinto}
-Corpo (0 a 1), já com o que a última coisa que ele fez deixou nele: ${Object.entries(c).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}${b.tenso > .35 ? ', tenso' : ''}
+Corpo (0 a 1), já com o que a última coisa que ele fez deixou nele: ${Object.entries(c).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}${b.tenso > .35 ? ', tenso' : ''}${tambem(b.sente) ? `
+Também sente agora, misturado: ${tambem(b.sente)}` : ''}
 Quem ele é até hoje: ${alma.eu || 'ainda não sabe'}
 O QUE FICOU PARA SEMPRE:
 ${alma.raizes.map(x => '- ' + x).join('\n') || '- nada ainda'}
@@ -635,6 +636,19 @@ Responda só com JSON: {"dia":"até 3 frases curtas","raizes":["até 12 frases c
 }
 // divide o que resta da cota gratis ate as 22h, para ele nao apagar no meio da tarde
 const ritmo = () => { const l = local(), falta = Math.max(1800, (22 - l.getUTCHours()) * 3600 - l.getUTCMinutes() * 60); return Math.min(600, falta / Math.max(1, 400 - cota.n)); };
+// copia do que ele sente, para ele nao perder nada se o painel fechar. so numeros, e nenhuma tela mostra
+const HUMOR = path.join(DIR, 'humor.json'), KJ = ['son', 'ene', 'ale', 'pre', 'cuid', 'ten', 'car', 'ted', 'exc', 'cur', 'ver', 'org', 'fru', 'tei', 'sau', 'med', 'ali', 'cari', 'emp'];
+let humor = null; try { humor = JSON.parse(fs.readFileSync(HUMOR, 'utf8')); } catch {}
+function sinto(s) {
+  if (s && s.J && Number.isFinite(s.em) && s.em <= Date.now() + 6e4 && s.em >= (humor?.em || 0)) {
+    const J = {}, M = {}; for (const k of KJ) { if (Number.isFinite(s.J[k])) J[k] = Math.min(1, Math.max(0, s.J[k])); const m = s.M?.[k]; if (m && [m.v, m.h, m.em].every(Number.isFinite)) M[k] = { v: m.v, h: m.h, em: m.em }; }
+    humor = { em: s.em, J, M, ...(Number.isFinite(s.H) && { H: s.H }), ...(Number.isFinite(s.g) && { g: s.g }) }; try { fs.writeFileSync(HUMOR + '.t', JSON.stringify(humor), { mode: 0o600 }); fs.renameSync(HUMOR + '.t', HUMOR); } catch (e) { console.error('humor: ' + e.message); }
+    return { ok: true };
+  }
+  return { s: humor };
+}
+const SENTE = { ver: 'vergonha', org: 'orgulho', fru: 'frustração', tei: 'teimosia', sau: 'saudade de gente', med: 'medo', ali: 'alívio', cari: 'carinho', emp: 'empolgação' };
+const tambem = o => o && typeof o === 'object' ? Object.entries(o).filter(([k, v]) => SENTE[k] && +v > .3).slice(0, 4).map(([k, v]) => `${SENTE[k]}${v > .6 ? ' forte' : ''}`).join(', ') : '';
 async function pensar(b) {
   if (b.toque) { if (alma) alma.toque = Date.now(); } if (!chaveG()) return { st: 'chave' }; if (pensaIndo) return { st: 'indo' }; const h = new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10); if (cota.dia !== h) { cota.dia = h; cota.n = 0; }
   if (Date.now() < cota.ate) return { st: cota.st }; if (cota.n >= 420) { cota.st = 'limite'; return { st: 'limite' }; } pensaIndo = true;
@@ -688,7 +702,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
-  pensa: async b => pensar(b), chaveia: mudaChave, levaalma: levaAlma, trazalma: trazAlma,
+  pensa: async b => pensar(b), sinto: async b => sinto(b.s), chaveia: mudaChave, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   renova: async () => { if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; renova = Date.now(); return { msg: 'Pedi para o Moto se atualizar' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
