@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.4.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.5.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -329,7 +329,7 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
@@ -339,9 +339,9 @@ let avp = null, renova = 0; // pedido para o Moto do painel, e pedido para o app
 let visto = { em: 0, w: 873, h: 393 }, mira = 0, sair = 0;
 let tempo = null, tempoEm = 0, tempoIndo = false;
 async function buscaTempo() { // Open-Meteo, sem chave
-  const l = conf.lugar; if (!l || tempoIndo || Date.now() - tempoEm < (tempo ? 3600e3 : 300e3)) return; tempoIndo = true; tempoEm = Date.now();
-  try { const j = await (await fetch(`${process.env.HD_METEO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=6`, { signal: AbortSignal.timeout(12000) })).json(), d = j.daily;
-    tempo = { agora: Math.round(j.current.temperature_2m), cod: j.current.weather_code, dias: d.time.map((dia, i) => ({ dia, max: Math.round(d.temperature_2m_max[i]), min: Math.round(d.temperature_2m_min[i]), chuva: d.precipitation_probability_max[i], cod: d.weather_code[i] })) };
+  const l = conf.lugar; if (!l || tempoIndo || Date.now() - tempoEm < (tempo ? 900e3 : 300e3)) return; tempoIndo = true; tempoEm = Date.now();
+  try { const j = await (await fetch(`${process.env.HD_METEO || 'https://api.open-meteo.com'}/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&current=temperature_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=6`, { signal: AbortSignal.timeout(12000) })).json(), d = j.daily;
+    tempo = { agora: Math.round(j.current.temperature_2m), cod: j.current.weather_code, mm: +j.current.precipitation || 0, vento: Math.round(Math.max(+j.current.wind_speed_10m || 0, (+j.current.wind_gusts_10m || 0) * .6)), dias: d.time.map((dia, i) => ({ dia, max: Math.round(d.temperature_2m_max[i]), min: Math.round(d.temperature_2m_min[i]), chuva: d.precipitation_probability_max[i], cod: d.weather_code[i] })) };
   } catch {} tempoIndo = false;
 }
 async function achaCidade(nome) {
@@ -350,9 +350,9 @@ async function achaCidade(nome) {
 }
 async function mudaPainel(b) {
   const c = pcfg(), m = b.muda || {};
-  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho']) if (typeof m[k] === 'boolean') c[k] = m[k];
+  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho', 'luzauto', 'mao', 'batida', 'guardiao']) if (typeof m[k] === 'boolean') c[k] = m[k];
   if (['ceu', 'branco', 'cor'].includes(m.num)) c.num = m.num; if ([0, 5, 30].includes(m.some)) c.some = m.some;
-  if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito;
+  if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito; if ([0, 60, 90, 120].includes(m.dormiu)) c.dormiu = m.dormiu;
   if (['fraco', 'cheio', 'nada'].includes(m.madruga)) c.madruga = m.madruga;
   if (Object.hasOwn(PAGINAS, m.fixa || '')) c.fixa = m.fixa;
   if (typeof m.recado === 'string') c.recado = m.recado.replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -494,8 +494,38 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, agora: Date.now() };
+  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
 }
+
+// ---------- o Moto percebe a casa ----------
+// O que alguem muda pelo celular chega nele como uma frase curta, sem dizer quem foi. Nada fica guardado em arquivo.
+let feitos = [], nFeito = Date.now();
+const anotaF = (k, t) => { const u = feitos.at(-1); if (u && u.k === k && Date.now() - u.em < 6000) { u.t = t; u.em = Date.now(); return; } feitos.push({ id: ++nFeito, k, em: Date.now(), t }); feitos = feitos.slice(-8); };
+const LIGA = { clima: 'o clima no painel', noite: 'a tela apagada de noite', toque: 'a volta para a TV pelo toque', trava: 'a trava do toque', auto: 'a troca sozinha de tela', gol: 'o aviso de gol', torcida: 'o som da torcida', clareia: 'a tela clareando antes do alarme', av: 'eu na tela', avtv: 'eu nas telas da TV', voz: 'a minha voz', sozinho: 'eu me atualizar sozinho', luzauto: 'o brilho que acompanha a luz da sala', mao: 'a mão que pausa a TV', batida: 'as batidinhas no móvel', guardiao: 'o meu trabalho de guardar a casa' };
+function contaF(b, c0, r) {
+  const a = b.a, T = { mais: ['som', 'aumentaram o som da TV'], menos: ['som', 'abaixaram o som da TV'], mudo: ['som', 'mexeram no mudo da TV'], toca: ['pausa', 'apertaram play ou pausa pelo celular'] };
+  if (a === 'tecla') { const q = T[b.t]; return q && anotaF(...q); }
+  if (a === 'energia') return anotaF('tv', r.acesa ? 'ligaram a TV pelo celular' : 'desligaram a TV pelo celular'); if (a === 'boanoite') return anotaF('boanoite', 'deram boa noite para a casa');
+  if (a === 'timer') return anotaF('timer', +b.min ? `marcaram para a TV desligar em ${+b.min} minutos` : 'tiraram a hora de a TV desligar'); if (a === 'abre') return anotaF('abre', 'escolheram um aplicativo da TV pelo celular');
+  if (a === 'alarme') { const h = b.al?.h || ''; return b.op === 'salva' ? anotaF('alarme', b.id ? `mudaram um despertador${h ? ' para ' + h : ''}` : `marcaram um despertador novo${h ? ' para ' + h : ''}`) : b.op === 'apaga' ? anotaF('alarme', 'apagaram um despertador') : b.op === 'liga' ? anotaF('alarme', b.on ? 'ligaram um despertador' : 'desligaram um despertador') : b.op === 'prox' ? anotaF('alarme', 'mexeram no próximo despertador') : null; }
+  if (a !== 'painel' || !b.muda) return; const m = b.muda, c = pcfg(), dif = k => JSON.stringify(c0[k]) !== JSON.stringify(c[k]);
+  if (dif('brilho')) return anotaF('brilho', c.brilho > c0.brilho ? 'deixaram a minha tela mais clara' : 'deixaram a minha tela mais escura'); if (dif('volm')) return anotaF('volm', c.volm > c0.volm ? 'aumentaram a minha voz' : 'abaixaram a minha voz');
+  if (dif('vira')) return anotaF('vira', 'viraram a minha tela de cabeça para baixo'); if (dif('num')) return anotaF('num', 'trocaram a cor dos números do relógio'); if (dif('cidade')) return anotaF('cidade', 'trocaram a cidade do clima'); if (dif('times')) return anotaF('times', 'mudaram os times que a casa acompanha');
+  if (dif('pgs') || dif('fixa')) return anotaF('pgs', 'mudaram a arrumação das telas onde eu moro'); if (dif('apaga') || dif('acende') || dif('madruga')) return anotaF('sono', 'mudaram a hora em que a minha tela dorme'); for (const k in LIGA) if (typeof m[k] === 'boolean' && dif(k)) return anotaF(k, `${c[k] ? 'ligaram' : 'desligaram'} ${LIGA[k]}`);
+}
+// Quem esta em casa: so os celulares que ja entraram no HomeDesk, e so se respondem no Wi-Fi. Ele sabe que alguem chegou ou saiu, nunca quem.
+const cels = new Map(); let presenca = { n: 0, chegou: 0, saiu: 0 };
+const vivoNaRede = ip => new Promise(ok => { const s = net.connect({ host: ip, port: 9 }), f = v => { s.destroy(); ok(v); }; s.setTimeout(2500, () => f(false)); s.on('connect', () => f(true)); s.on('error', e => f(e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET')); });
+const euMesmo = ip => { try { return Object.values(os.networkInterfaces()).flat().some(x => x && x.address === ip); } catch { return false; } };
+function viuCel(ip) { ip = ip.replace(/^::ffff:/, ''); if (/^127\.|^::1$/.test(ip) || euMesmo(ip)) return; const c = cels.get(ip) || { em: 0, resp: false, fora: false }; if (c.fora) chegouG(c); c.em = c.visto = Date.now(); cels.set(ip, c); }
+function chegouG(c) { c.fora = false; if (Date.now() - presenca.chegou > 10 * 6e4) { presenca.chegou = Date.now(); presenca.tempo = Date.now() - (c.em || Date.now()); } }
+async function olhaCasa() {
+  if (process.env.HD_SEMREDE) return; for (const [ip, c] of cels) {
+    if (Date.now() - (c.visto || 0) > 3 * 864e5) { cels.delete(ip); continue; } const v = await vivoNaRede(ip);
+    if (v) { c.resp = true; if (c.fora) chegouG(c); c.em = Date.now(); } else if (c.resp && !c.fora && Date.now() - c.em > 20 * 6e4) { c.fora = true; if (![...cels.values()].some(x => x.resp && !x.fora)) presenca.saiu = Date.now(); }
+  } presenca.n = [...cels.values()].filter(x => x.resp && !x.fora).length;
+}
+setInterval(() => olhaCasa().catch(() => {}), 60000).unref?.();
 
 // ---------- acoes ----------
 const TECLA = { cima: 19, baixo: 20, esquerda: 21, direita: 22, ok: 23, voltar: 4, inicio: 3, menu: 82, mais: 24, menos: 25, mudo: 164, toca: 85, recua: 89, avanca: 90, proximo: 87, anterior: 88 };
@@ -546,9 +576,9 @@ function naTv(t, q) {
   const o = q.tipo === 'video' ? 'um vídeo' : q.tipo === 'musica' ? 'uma música' : q.tipo === 'audio' ? 'só áudio, música ou podcast (dá para saber pelo nome)' : q.id === APP ? (/^Filme/.test(q.sub || '') ? 'um filme' : 'uma série') : 'alguma coisa', p = q.dur ? Math.round((q.dur - q.pos) / 6e4) : 0;
   return `${onde}, ${q.toca ? 'tocando' : 'pausado em'} ${o}: ${tx(q.titulo, 80)}${q.sub ? ` (${tx(q.sub, 80)})` : ''}${p > 0 ? `, faltam ${p} min` : ''}`;
 }
-function situacao() {
+function situacao(b = {}) {
   const c = pcfg(), t = tv, on = t.estado === 'ok' && t.acesa, q = t.toca, chove = tempo && [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(tempo.cod), j = jogosDia().find(x => x.fase === 'jogando' || x.fase === 'intervalo');
-  return [on ? naTv(t, q) : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}` : '', bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
+  return [on ? naTv(t, q) : 'TV desligada', tempo ? `${tempo.agora} graus lá fora${chove ? ', chovendo' : ''}${tempo.vento >= 25 ? ', ventando forte' : ''}` : '', tx(b.casa, 200), bat ? `bateria do celular ${bat.p}%, ${bat.carga ? 'na tomada' : 'fora da tomada'}${bat.t >= 42 ? ', celular quente' : ''}` : '', j ? `jogo acontecendo: ${j.meu.nome} ${j.meu.gols} x ${j.ele.gols} ${j.ele.nome}` : ''].filter(Boolean).join('. ') + '.';
 }
 function instrucao(b) {
   const c = alma.corpo, idade = Math.floor((Date.now() - alma.nasceu) / 864e5), n = local(), canto = b.area === 'canto', noite = n0() >= 21 || n0() < 6, cansado = podeSono(), ativ = Object.entries(ATIV).filter(([k]) => (k !== 'dormir' || cansado) && (k !== 'assiste' || canto)), l = alma.dias.slice(-7).map(d => `- ${d.dia}: ${d.t}`);
@@ -566,6 +596,7 @@ COMO DECIDIR
 - Ele pode começar uma coisa e largar no meio, hesitar, mudar de ideia, se distrair.
 - Não repita o que está em FEZ HÁ POUCO, a não ser que ele esteja apegado àquilo por um motivo.
 - Reaja ao que aconteceu do jeito dele, na proporção certa. Nem todo toque é um evento. Sem drama, sem culpa e sem chantagem.
+- Os sentidos dele: luz da sala, balanço do móvel, mão chegando perto, toque, clima, TV, bateria e calor do aparelho. Ele não vê nem ouve a sala. Juntando as pistas ele entende a casa, mas o que não sabe ele não finge.
 - Ele não fala, só usa o corpo. Não sabe quem está ali: é "alguém". Não invente fatos da casa nem adivinhe quem é a pessoa.
 - A tela é dele e ele escolhe onde ficar. O lugar também diz o que ele sente. Trocar de lugar é natural e ele não tem um lugar certo. Quando gosta de um lugar, pode ficar nele bastante tempo.
 - De noite e de madrugada ele costuma ficar mais lento, mas a decisão é dele.
@@ -573,7 +604,7 @@ COMO DECIDIR
 AGORA
 ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(11, 16)}. Ele existe há ${haT(Date.now() - alma.nasceu)}.
 Aconteceu: ${tx(b.evento, 240) || 'nada de especial, o tempo passou'}
-Casa: ${situacao()}
+Casa: ${situacao(b)}
 Último toque de alguém: ${alma.toque ? 'há ' + haT(Date.now() - alma.toque) : 'ninguém tocou ainda'}
 Ele está ${tx(b.onde, 160) || 'na tela'}.${alma.lugar ? ` O lugar favorito dele é ${alma.lugar}.` : ''}${canto ? ' A tela está mostrando o que passa na TV, então ele só tem o canto direito para usar. Ele também vê e ouve a TV: música tem ritmo, podcast é gente conversando, vídeo, série e filme têm história, e quando alguém só passeia pelas telas nada está passando. Ele pode acompanhar, reagir, se cansar daquilo ou cuidar da vida dele, o que quiser. Quem está na sala está olhando para a TV. Se você conhece o que está tocando, use o que sabe daquela série, filme, música, canal ou programa para ele sentir o clima certo, sem inventar que viu uma cena. O clima pode mudar no meio, e ele pode não gostar.' : ''}
 
@@ -704,6 +735,8 @@ const DO_DONO = {
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
   pensa: async b => pensar(b), sinto: async b => sinto(b.s), chaveia: mudaChave, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
+  // mexeram no Moto sem nenhum celular da casa por perto: guarda a hora, e o app avisa quando alcancar o Moto
+  guarda: async () => { if (pcfg().guardiao === false || presenca.n || ![...cels.values()].some(x => x.resp)) return {}; if (!conf.mexeram || Date.now() - conf.mexeram > 10 * 6e4) { conf.mexeram = Date.now(); guarda(); anota('Mexeram no Moto sem ninguém em casa'); } return {}; },
   renova: async () => { if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; renova = Date.now(); return { msg: 'Pedi para o Moto se atualizar' }; },
   exame: async () => tarefa('Conferindo...', tudoCerto),
   versao: async b => tarefa('Preparando...', d => trocaVersao(String(b.v), d)),
@@ -746,8 +779,9 @@ const srv = http.createServer(async (q, r) => {
       conf.sessoes[hash(t)] = { papel, ate: Date.now() + 180 * 864e5 }; guarda(); return manda2(200, { papel }, { 'set-cookie': `hd=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${180 * 86400}` });
     }
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
+    if (papel === 'dono' && (url === '/api/estado' || url === '/api/avisos')) viuCel(ip);
     if (url === '/api/estado') return manda2(200, await estado(papel));
-    if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '' }); } return manda2(200, o); }
+    if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '', mexeram: conf.mexeram || 0 }); } return manda2(200, o); }
     if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?(?:&a=(\d{1,9}))?(?:&f=(-?\d{1,3}))?(?:&q=([a-z]{1,10}))?$/); if (z) { visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; if (z[4]) alPegou = +z[4]; if (z[6]) apagou = [{ em: Date.now(), t: z[6] }, ...apagou].slice(0, 6); if (z[5] && +z[5] !== conf.fuso) { conf.fuso = +z[5]; conf.alRev++; guarda(); } } return manda2(200, await painelDados(papel)); }
     if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(() => null); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
@@ -759,7 +793,7 @@ const srv = http.createServer(async (q, r) => {
     const b = await corpo(q);
     if (url === '/api/sair') { const t = (q.headers.cookie || '').match(/hd=([0-9a-f]{64})/); if (t) delete conf.sessoes[hash(t[1])]; guarda(); return manda2(200, {}, { 'set-cookie': 'hd=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }); }
     if (url === '/api/terminal') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono usa o terminal' }); const c = String(b.cmd || '').slice(0, 4000); if (!c.trim()) throw 'Digita um comando'; return manda2(200, await terminal(c)); }
-    if (url === '/api/acao') { const f = Object.hasOwn(DA_TV, b.a) ? DA_TV[b.a] : papel === 'dono' && Object.hasOwn(DO_DONO, b.a) ? DO_DONO[b.a] : null; if (!f) return manda2(403, { erro: 'Isso não está liberado para você' }); return manda2(200, await f(b)); }
+    if (url === '/api/acao') { const f = Object.hasOwn(DA_TV, b.a) ? DA_TV[b.a] : papel === 'dono' && Object.hasOwn(DO_DONO, b.a) ? DO_DONO[b.a] : null; if (!f) return manda2(403, { erro: 'Isso não está liberado para você' }); const fora = !/^(::ffff:)?127\.|^::1$/.test(ip), c0 = fora && b.a === 'painel' ? JSON.parse(JSON.stringify(pcfg())) : null, res = await f(b); if (fora) try { viuCel(ip); contaF(b, c0, res || {}); } catch (e) { console.error('conta: ' + e.message); } return manda2(200, res); }
     manda2(404, { erro: 'Não existe' });
   } catch (e) { if (typeof e !== 'string') console.error(e); if (!r.headersSent) manda2(400, { erro: typeof e === 'string' ? e : 'Deu um erro aqui no Moto' }); else r.end(); }
 });
