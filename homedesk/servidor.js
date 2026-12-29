@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.5.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.6.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -471,9 +471,9 @@ const alarmesInfo = () => { const ag = Date.now(); return { l: conf.alarmes.map(
 // ---------- icone do aplicativo que esta aberto na TV ----------
 const semIcone = new Map();
 async function icone(id) {
-  const d = path.join(DIR, 'icones'), f = path.join(d, id); try { return fs.readFileSync(f); } catch {} if (Date.now() - (semIcone.get(id) || 0) < 3600e3) return null; semIcone.set(id, Date.now()); let b = null;
-  try { const a = String((await adb(['shell', `pm path ${id}`], 8000)).so).match(/^package:(\/[\w\/.=~+-]+base\.apk)/m)?.[1]; if (a) { const l = String((await adb(['shell', `unzip -l '${a}' | grep -E 'res/mipmap-(xxxhdpi|xxhdpi|xhdpi)[^/]*/[a-z_]+\\.(png|webp)$'`], 15000)).so).split('\n').map(x => x.trim().split(/\s+/).pop()).filter(x => /^res\/[\w\/.-]+$/.test(x) && !/foreground|background|monochrome|banner|_f\.|_b\./.test(x)), v = ['xxxhdpi', 'xxhdpi', 'xhdpi'].map(q => l.find(x => x.includes('-' + q) && /ic_launcher\.|icon|icone|logo/.test(x))).find(Boolean); if (v) { const q = await adb(['exec-out', `unzip -p '${a}' '${v}'`], 15000, { encoding: 'buffer' }); if (tipoDe(q.so)) b = q.so; } } } catch {}
+  const d = path.join(DIR, 'icones2'), f = path.join(d, id); try { return fs.readFileSync(f); } catch {} if (Date.now() - (semIcone.get(id) || 0) < 3600e3) return null; semIcone.set(id, Date.now()); let b = null;
   if (!b) try { const h = await (await fetch(`${process.env.HD_PLAY || 'https://play.google.com'}/store/apps/details?id=${id}`, { signal: AbortSignal.timeout(12000) })).text(), u = h.match(/<meta property="og:image" content="(https:\/\/play-lh\.googleusercontent\.com\/[\w-]+)/)?.[1]; if (u) { const r = await fetch(u + '=w256', { signal: AbortSignal.timeout(12000) }), q = Buffer.from(await r.arrayBuffer()); if (r.ok && q.length < 2e6 && tipoDe(q)) b = q; } } catch {}
+  if (!b) try { const a = String((await adb(['shell', `pm path ${id}`], 8000)).so).match(/^package:(\/[\w\/.=~+-]+base\.apk)/m)?.[1]; if (a) { const l = String((await adb(['shell', `unzip -l '${a}' | grep -E 'res/mipmap-(xxxhdpi|xxhdpi|xhdpi)[^/]*/[a-z_]+\\.(png|webp)$'`], 15000)).so).split('\n').map(x => x.trim().split(/\s+/).pop()).filter(x => /^res\/[\w\/.-]+$/.test(x) && !/foreground|background|monochrome|banner|_f\.|_b\./.test(x)), v = ['xxxhdpi', 'xxhdpi', 'xhdpi'].map(q => l.find(x => x.includes('-' + q) && /ic_launcher\.|icon|icone|logo/.test(x))).find(Boolean); if (v) { const q = await adb(['exec-out', `unzip -p '${a}' '${v}'`], 15000, { encoding: 'buffer' }); if (tipoDe(q.so)) b = q.so; } } } catch {}
   if (b) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); } return b;
 }
 const lancesAgora = () => { const z = atraso(), ts = pcfg().times; return pcfg().gol ? lances.filter(l => l.teste || ts.includes(l.meu.id)).map(l => ({ ...l, em: l.em + (l.teste ? 0 : z) })).filter(l => l.em <= Date.now() && l.em > Date.now() - 90000) : []; };
