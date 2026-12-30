@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.6.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.7.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -86,7 +86,7 @@ function leTv(novo) {
     if (estado === 'ok') {
       const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
-      n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null;
+      n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null; if (n.app && /^com\.tcl\b/.test(n.app.id) && !/setting|launcher|store|update|guard|dream|saver|cast|mirror|media|manual|brows|keyboard|remote/i.test(n.app.id)) n.app.nome = 'PS4'; // a entrada HDMI da TV dele e o PS4
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
       n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
       let ses = '', pk = '', cur = null, marca = ''; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/media3\.session\.id\.([\w-]*)/)) && !/package=/.test(l)) { marca = m[1]; continue; } if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; ses = marca; marca = ''; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120), ...(/^app\.lumen\.tube/.test(pk) && { tipo: /video/.test(ses) ? 'video' : ses ? (/, null\s*$/.test(m[1]) ? 'audio' : 'musica') : '' }) }; } }
@@ -369,7 +369,7 @@ async function mudaPainel(b) {
   if (m.times) agendaEm = 0; delete c.paginas; delete c.meus; c.pgs = pgs; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
 const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
-const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo(), alma: almaInfo(), apagou });
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo(), alma: almaInfo(), ps: psInfo(), apagou });
 
 // ---------- futebol ao vivo (placar publico da ESPN) ----------
 const ESPN = process.env.HD_ESPN || 'https://site.api.espn.com', ESCUDO = process.env.HD_ESCUDO || 'https://a.espncdn.com';
@@ -468,6 +468,44 @@ async function avisaMoto() { // painel fechado: o aplicativo do Moto vem buscar 
 }
 const alarmesInfo = () => { const ag = Date.now(); return { l: conf.alarmes.map(a => ({ id: a.id, h: a.h, dias: a.dias, son: a.son, som: a.som, tv: a.tv, on: a.on && (a.dias.length > 0 || a.em > ag), prox: a.prox && a.dias.length && a.prox.dia >= diaLocal(ag) ? a.prox : null })), prox: proximos()[0]?.em || 0, noMoto: alPegou === conf.alRev }; };
 
+// ---------- PS4: o jogo de agora e trofeu novo, lidos da conta da PlayStation dele (so leitura) ----------
+const PSNA = path.join(DIR, 'psn'), PSO = process.env.HD_PSNO || 'https://ca.account.sony.com/api/authz/v3/oauth', PSM = process.env.HD_PSNM || 'https://m.np.playstation.com/api', PSR = 'com.scee.psxandroid.scecompcall://redirect', PSE = 'psn:mobile.v2.core psn:clientapp';
+// cliente publico do aplicativo da PlayStation, o mesmo que o Playframe usa
+const PSC = ['09515159-7237-4370-9b40-3806e67c0891', 'Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0bnRCMktxc1A='];
+let ps = { r: '', st: '', jogo: '', arte: '', desde: 0, viu: 0, trofeu: null, ate: 0 }, psT = '', psTate = 0, psTr = null, psTrEm = 0, psIndo = false; try { ps.r = JSON.parse(fs.readFileSync(PSNA, 'utf8')).r || ''; } catch {}
+async function psToken(p) { // troca o codigo ou o passe por um acesso novo
+  let r; try { r = await fetch(PSO + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: PSC[1] }, body: new URLSearchParams({ ...p, token_format: 'jwt' }).toString(), signal: AbortSignal.timeout(20000) }); } catch { throw 'rede'; }
+  const j = await r.json().catch(() => null); if (!r.ok || !j?.access_token) throw r.status >= 500 ? 'fora' : 'venceu'; psT = j.access_token; psTate = Date.now() + ((+j.expires_in || 3600) - 120) * 1000; if (j.refresh_token) { ps.r = j.refresh_token; fs.writeFileSync(PSNA, JSON.stringify({ r: ps.r }), { mode: 0o600 }); }
+}
+async function psPede(u) {
+  if (Date.now() > psTate) await psToken({ refresh_token: ps.r, grant_type: 'refresh_token', scope: PSE });
+  let r; try { r = await fetch(PSM + u, { headers: { authorization: 'Bearer ' + psT, 'accept-language': 'pt-BR' }, signal: AbortSignal.timeout(20000) }); } catch { throw 'rede'; }
+  if (r.status === 401) { psTate = 0; throw 'fora'; } if (r.status === 429) { ps.ate = Date.now() + 36e5; throw 'espera'; } if (!r.ok) throw 'fora'; return r.json();
+}
+const psCod = v => { const s = String(v || '').trim(); try { const j = JSON.parse(s); if (/^\w{20,128}$/.test(j?.npsso || '')) return j.npsso; } catch {} return (s.match(/npsso["']?\s*[:=]\s*["']?(\w{20,128})/i) || s.match(/^["'\s]*(\w{64})["'\s]*$/) || [])[1] || ''; };
+async function ligaPsn(b) {
+  if (b.sai) { fs.rmSync(PSNA, { force: true }); ps = { r: '', st: '', jogo: '', arte: '', desde: 0, viu: 0, trofeu: null, ate: 0 }; psT = ''; psTate = 0; psTr = null; return { msg: 'PlayStation desligada', painel: painelInfo() }; }
+  const c = psCod(b.codigo); if (!c) throw 'Não achei o código nesse texto. Copia a página inteira e cola de novo';
+  let r; try { r = await fetch(PSO + '/authorize?' + new URLSearchParams({ access_type: 'offline', client_id: PSC[0], redirect_uri: PSR, response_type: 'code', scope: PSE }), { headers: { cookie: 'npsso=' + c }, redirect: 'manual', signal: AbortSignal.timeout(20000) }); } catch { throw 'O Moto está sem internet'; }
+  const cod = (r.headers.get('location') || '').match(/[?&]code=([^&]+)/)?.[1]; if (!cod) throw 'A PlayStation recusou esse código. Entra de novo no site dela e pega outro';
+  try { await psToken({ code: decodeURIComponent(cod), redirect_uri: PSR, grant_type: 'authorization_code' }); } catch (e) { throw e === 'rede' ? 'O Moto está sem internet' : 'A PlayStation recusou esse código. Pega outro e tenta de novo'; }
+  ps.st = 'ok'; ps.ate = 0; psTr = null; await olhaPs(true); return { msg: ps.jogo ? `Ligada. Agora: ${ps.jogo}` : 'PlayStation ligada', painel: painelInfo() };
+}
+async function olhaPs(ja) {
+  if (!ps.r || psIndo || Date.now() < ps.ate) return; const parada = tv.estado === 'ok' && !tv.acesa, cada = parada ? 9e5 : ps.jogo ? 6e4 : tv.toca?.toca ? 3e5 : 75000; if (!ja && Date.now() - ps.viu < cada) return; psIndo = true; ps.viu = Date.now();
+  try {
+    if (Date.now() > psTate) await psToken({ refresh_token: ps.r, grant_type: 'refresh_token', scope: PSE }); let eu = 'me'; try { eu = String(JSON.parse(Buffer.from(psT.split('.')[1], 'base64url')).account_id || 'me').replace(/\D/g, '') || 'me'; } catch {}
+    const g = (await psPede('/userProfile/v1/internal/users/' + eu + '/basicPresences?type=primary'))?.basicPresence?.gameTitleInfoList?.[0], n = txt(g?.titleName, 120).trim(); ps.st = 'ok';
+    if (n !== ps.jogo) { ps.jogo = n; ps.desde = n ? Date.now() : 0; if (n) anota(`Jogando ${n} no PS4`); } ps.arte = n ? arte(g.conceptIconUrl || g.npTitleIconUrl) : '';
+    if (n && Date.now() - psTrEm > 24e4) { psTrEm = Date.now(); const l = (await psPede('/trophy/v1/users/me/trophyTitles?limit=8&offset=0'))?.trophyTitles || [], m = new Map(psTr || []); for (const x of l) { const e = x.earnedTrophies || {}, v = [+e.platinum || 0, +e.gold || 0, +e.silver || 0, +e.bronze || 0], a = m.get(x.npCommunicationId); if (psTr && (a || v.some(Boolean))) { const k = v.findIndex((q, i) => q > (a?.[i] || 0)); if (k >= 0) { ps.trofeu = { id: Date.now(), tipo: ['platina', 'ouro', 'prata', 'bronze'][k], jogo: txt(x.trophyTitleName, 120) }; anota(`Troféu de ${ps.trofeu.tipo} em ${ps.trofeu.jogo}`); } } m.set(x.npCommunicationId, v); } psTr = m; }
+  } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (typeof e !== 'string') console.error('psn: ' + (e?.message || e)); ps.st = q; if (q === 'venceu') { ps.jogo = ''; ps.ate = Date.now() + 6 * 36e5; } else if (Date.now() - ps.desde > 9e5 && q !== 'espera') ps.jogo = ps.jogo; } finally { psIndo = false; }
+}
+setInterval(() => olhaPs().catch(() => {}), 15000).unref?.();
+// a tela do PS4 entra quando ele esta num jogo e a TV nao esta passando outra coisa
+const jogandoPs = t => ps.jogo && Date.now() - ps.viu < 6e5 && (t.estado !== 'ok' || t.acesa) && !(t.toca?.toca) && !/^(Lumen|Vibe|YouTube|Netflix|Prime Video|Disney\+|Max|Globoplay|Crunchyroll)$/.test(t.app?.nome || '');
+const psTela = () => { const m = Math.floor((Date.now() - ps.desde) / 6e4); return { id: '', app: 'PS4', tipo: 'jogo', toca: true, titulo: ps.jogo, sub: m < 1 ? 'Começou agora' : m < 60 ? `Jogando há ${m} min` : `Jogando há ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`, arte: ps.arte, em: Date.now() }; };
+const psInfo = () => ({ on: !!ps.r, st: ps.st, jogo: ps.jogo });
+
 // ---------- icone do aplicativo que esta aberto na TV ----------
 const semIcone = new Map();
 async function icone(id) {
@@ -494,7 +532,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
+  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: jogandoPs(t) ? { ok: t.estado === 'ok', acesa: true, app: 'PS4', id: '', toca: psTela(), vol: t.vol ?? null } : { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, trofeu: ps.trofeu && Date.now() - ps.trofeu.id < 3e5 ? ps.trofeu : null, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
 }
 
 // ---------- o Moto percebe a casa ----------
@@ -733,7 +771,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
-  pensa: async b => pensar(b), sinto: async b => sinto(b.s), chaveia: mudaChave, levaalma: levaAlma, trazalma: trazAlma,
+  pensa: async b => pensar(b), sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   // mexeram no Moto sem nenhum celular da casa por perto: guarda a hora, e o app avisa quando alcancar o Moto
   guarda: async () => { if (pcfg().guardiao === false || presenca.n || ![...cels.values()].some(x => x.resp)) return {}; if (!conf.mexeram || Date.now() - conf.mexeram > 10 * 6e4) { conf.mexeram = Date.now(); guarda(); anota('Mexeram no Moto sem ninguém em casa'); } return {}; },
