@@ -171,7 +171,7 @@ if (document.body.id === 'painel') { // no Moto
     if (r.c === 200 && j) { if (d?._al > Date.now()) j.al = d.al; d = { ...j, _loc: Date.now(), _al: d?._al }; falhou = 0; if (j.sair > j.agora - 30000 && Date.now() - comecou > 30000) { HD.painel(false); return; } if (!(d._al > Date.now())) guardaAl(j.al); for (const l of j.lances || []) if (l.id > ultL) { ultL = l.id; fila.push(l); } }
     else if (r.c === 401) { HD.painel(false); return; } else if (++falhou === 3 && d) d = { ...d, tv: { acesa: false }, ponte: undefined, fora: true };
     msg.textContent = !d ? (falhou > 2 ? 'O servidor do Moto não respondeu. Abre o Termux uma vez.' : '') : pronto() ? '' : 'Falta atualizar o servidor do Moto. Usa o HomeDesk no seu celular.';
-    if (d?.depura) HD.depura?.(); if (d?.versao && Date.now() - melEm > 36e5 && +d.versao.split('.')[0] * 1000 + +d.versao.split('.')[1] < 2007) { melEm = Date.now(); diz('Atualizando o servidor'); pede('POST', 'acao', { a: 'melhorar' }); } renova(); if (d && pronto()) vigiaSono(); try { pinta(); solta(); } catch (e) { console.error(e); } clearTimeout(prox); prox = setTimeout(busca, d?.mira ? 700 : 4000);
+    if (d?.depura) HD.depura?.(); if (d?.versao && Date.now() - melEm > 36e5 && +d.versao.split('.')[0] * 1000 + +d.versao.split('.')[1] < 2008) { melEm = Date.now(); diz('Atualizando o servidor'); pede('POST', 'acao', { a: 'melhorar' }); } renova(); if (d && pronto()) vigiaSono(); try { pinta(); solta(); } catch (e) { console.error(e); } clearTimeout(prox); prox = setTimeout(busca, d?.mira ? 700 : 4000);
   }
   // o app do Moto se atualiza sozinho: de madrugada, com tudo parado, ou quando ele pede pelo celular
   let melEm = 0, renEm = 0, renPed = 0; function renova() {

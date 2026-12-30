@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.7.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.8.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -491,13 +491,15 @@ async function ligaPsn(b) {
   try { await psToken({ code: decodeURIComponent(cod), redirect_uri: PSR, grant_type: 'authorization_code' }); } catch (e) { throw e === 'rede' ? 'O Moto está sem internet' : 'A PlayStation recusou esse código. Pega outro e tenta de novo'; }
   ps.st = 'ok'; ps.ate = 0; psTr = null; await olhaPs(true); return { msg: ps.jogo ? `Ligada. Agora: ${ps.jogo}` : 'PlayStation ligada', painel: painelInfo() };
 }
+// a Sony as vezes manda a capa com endereco http: aqui so entra https. se uma capa falha, tenta a proxima
+let psCs = [], psRuim = new Set(); const psCapa = l => { psCs = [...l, psIco.get(ps.jogo)].filter(u => typeof u === 'string' && u).map(u => arte(u.replace(/^http:/i, 'https:'))).filter(Boolean); ps.arte = psCs.find(h => !psRuim.has(h)) || ''; }, psIco = new Map();
 async function olhaPs(ja) {
   if (!ps.r || psIndo || Date.now() < ps.ate) return; const parada = tv.estado === 'ok' && !tv.acesa, cada = parada ? 9e5 : ps.jogo ? 6e4 : tv.toca?.toca ? 3e5 : 75000; if (!ja && Date.now() - ps.viu < cada) return; psIndo = true; ps.viu = Date.now();
   try {
     if (Date.now() > psTate) await psToken({ refresh_token: ps.r, grant_type: 'refresh_token', scope: PSE }); let eu = 'me'; try { eu = String(JSON.parse(Buffer.from(psT.split('.')[1], 'base64url')).account_id || 'me').replace(/\D/g, '') || 'me'; } catch {}
     const g = (await psPede('/userProfile/v1/internal/users/' + eu + '/basicPresences?type=primary'))?.basicPresence?.gameTitleInfoList?.[0], n = txt(g?.titleName, 120).trim(); ps.st = 'ok';
-    if (n !== ps.jogo) { ps.jogo = n; ps.desde = n ? Date.now() : 0; if (n) anota(`Jogando ${n} no PS4`); } ps.arte = n ? arte(g.conceptIconUrl || g.npTitleIconUrl) : '';
-    if (n && Date.now() - psTrEm > 24e4) { psTrEm = Date.now(); const l = (await psPede('/trophy/v1/users/me/trophyTitles?limit=8&offset=0'))?.trophyTitles || [], m = new Map(psTr || []); for (const x of l) { const e = x.earnedTrophies || {}, v = [+e.platinum || 0, +e.gold || 0, +e.silver || 0, +e.bronze || 0], a = m.get(x.npCommunicationId); if (psTr && (a || v.some(Boolean))) { const k = v.findIndex((q, i) => q > (a?.[i] || 0)); if (k >= 0) { ps.trofeu = { id: Date.now(), tipo: ['platina', 'ouro', 'prata', 'bronze'][k], jogo: txt(x.trophyTitleName, 120) }; anota(`Troféu de ${ps.trofeu.tipo} em ${ps.trofeu.jogo}`); } } m.set(x.npCommunicationId, v); } psTr = m; }
+    if (n !== ps.jogo) { ps.jogo = n; ps.desde = n ? Date.now() : 0; if (n) anota(`Jogando ${n} no PS4`); } psCapa(n ? [g.conceptIconUrl, g.npTitleIconUrl] : []);
+    if (n && Date.now() - psTrEm > 24e4) { psTrEm = Date.now(); const l = (await psPede('/trophy/v1/users/me/trophyTitles?limit=8&offset=0'))?.trophyTitles || [], m = new Map(psTr || []); { const k = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, ''), i = l.find(x => k(x.trophyTitleName) === k(n)) || l.find(x => k(x.trophyTitleName).startsWith(k(n))); if (i?.trophyTitleIconUrl) { psIco.set(n, i.trophyTitleIconUrl); psCapa([g.conceptIconUrl, g.npTitleIconUrl]); } } for (const x of l) { const e = x.earnedTrophies || {}, v = [+e.platinum || 0, +e.gold || 0, +e.silver || 0, +e.bronze || 0], a = m.get(x.npCommunicationId); if (psTr && (a || v.some(Boolean))) { const k = v.findIndex((q, i) => q > (a?.[i] || 0)); if (k >= 0) { ps.trofeu = { id: Date.now(), tipo: ['platina', 'ouro', 'prata', 'bronze'][k], jogo: txt(x.trophyTitleName, 120) }; anota(`Troféu de ${ps.trofeu.tipo} em ${ps.trofeu.jogo}`); } } m.set(x.npCommunicationId, v); } psTr = m; }
   } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (typeof e !== 'string') console.error('psn: ' + (e?.message || e)); ps.st = q; if (q === 'venceu') { ps.jogo = ''; ps.ate = Date.now() + 6 * 36e5; } else if (Date.now() - ps.desde > 9e5 && q !== 'espera') ps.jogo = ps.jogo; } finally { psIndo = false; }
 }
 setInterval(() => olhaPs().catch(() => {}), 15000).unref?.();
@@ -611,7 +613,7 @@ async function gemini(texto, chave = chaveG(), forma) {
 function naTv(t, q) {
   const app = t.app?.nome || '', onde = `TV ligada${app ? ' no ' + app : ''}`;
   if (!q?.titulo) return /^(Lumen|Vibe|YouTube)$/.test(app) ? `${onde}, sem nada tocando: alguém está passeando pelas telas, escolhendo` : onde;
-  const o = q.tipo === 'video' ? 'um vídeo' : q.tipo === 'musica' ? 'uma música' : q.tipo === 'audio' ? 'só áudio, música ou podcast (dá para saber pelo nome)' : q.id === APP ? (/^Filme/.test(q.sub || '') ? 'um filme' : 'uma série') : 'alguma coisa', p = q.dur ? Math.round((q.dur - q.pos) / 6e4) : 0;
+  const o = q.tipo === 'jogo' ? 'um jogo de videogame, no PS4, com alguém da casa jogando' : q.tipo === 'video' ? 'um vídeo' : q.tipo === 'musica' ? 'uma música' : q.tipo === 'audio' ? 'só áudio, música ou podcast (dá para saber pelo nome)' : q.id === APP ? (/^Filme/.test(q.sub || '') ? 'um filme' : 'uma série') : 'alguma coisa', p = q.dur ? Math.round((q.dur - q.pos) / 6e4) : 0;
   return `${onde}, ${q.toca ? 'tocando' : 'pausado em'} ${o}: ${tx(q.titulo, 80)}${q.sub ? ` (${tx(q.sub, 80)})` : ''}${p > 0 ? `, faltam ${p} min` : ''}`;
 }
 function situacao(b = {}) {
@@ -821,7 +823,7 @@ const srv = http.createServer(async (q, r) => {
     if (url === '/api/estado') return manda2(200, await estado(papel));
     if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '', mexeram: conf.mexeram || 0 }); } return manda2(200, o); }
     if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?(?:&a=(\d{1,9}))?(?:&f=(-?\d{1,3}))?(?:&q=([a-z]{1,10}))?$/); if (z) { visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; if (z[4]) alPegou = +z[4]; if (z[6]) apagou = [{ em: Date.now(), t: z[6] }, ...apagou].slice(0, 6); if (z[5] && +z[5] !== conf.fuso) { conf.fuso = +z[5]; conf.alRev++; guarda(); } } return manda2(200, await painelDados(papel)); }
-    if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(() => null); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
+    if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(e => { if (psCs.includes(h)) { psRuim.add(h); ps.arte = psCs.find(x => !psRuim.has(x)) || ''; anota('A capa do jogo não abriu' + (ps.arte ? ', tentando outra' : '')); if (!ps.arte) setTimeout(() => { psRuim.clear(); }, 6e5).unref?.(); } return null; }); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/alarmes') { if (papel !== 'dono') return manda2(403, { erro: 'Só o dono' }); const k = (q.url.split('?ok=')[1] || '').match(/^\d{1,9}$/)?.[0]; if (k) alPegou = +k; return manda2(200, alarmeInfo()); }
     if (url === '/api/icone') { const id = (q.url.split('?')[1] || '').match(/^[a-zA-Z][\w]*(\.[\w]+){1,8}$/)?.[0], d = id && (id === tv.app?.id || (conf.apps || []).some(x => x.id === id)) ? await icone(id).catch(() => null) : null; if (!d) return manda2(404, { erro: 'Sem ícone' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
