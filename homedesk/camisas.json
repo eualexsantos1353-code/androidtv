@@ -1,0 +1,27 @@
+{
+ "temporada": "2026-27",
+ "kits": [
+  {
+   "corpo": "#f4f4f6",
+   "det": "#17171b",
+   "short": "#17171b"
+  },
+  {
+   "corpo": "#17171b",
+   "det": "#f3f3f5",
+   "short": "#f3f3f5"
+  },
+  {
+   "corpo": "#f1ead9",
+   "det": "#17171b",
+   "manga": "#17171b",
+   "pano": "faixa",
+   "short": "#17171b"
+  },
+  {
+   "corpo": "#9fcbe9",
+   "det": "#1b2a4a",
+   "short": "#17171b"
+  }
+ ]
+}

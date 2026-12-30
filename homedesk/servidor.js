@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.8.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.9.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -329,7 +329,7 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true, ouvir: false };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
@@ -350,7 +350,7 @@ async function achaCidade(nome) {
 }
 async function mudaPainel(b) {
   const c = pcfg(), m = b.muda || {};
-  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho', 'luzauto', 'mao', 'batida', 'guardiao']) if (typeof m[k] === 'boolean') c[k] = m[k];
+  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho', 'luzauto', 'mao', 'batida', 'guardiao', 'ouvir']) if (typeof m[k] === 'boolean') c[k] = m[k];
   if (['ceu', 'branco', 'cor'].includes(m.num)) c.num = m.num; if ([0, 5, 30].includes(m.some)) c.some = m.some;
   if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito; if ([0, 60, 90, 120].includes(m.dormiu)) c.dormiu = m.dormiu;
   if (['fraco', 'cheio', 'nada'].includes(m.madruga)) c.madruga = m.madruga;
@@ -369,14 +369,14 @@ async function mudaPainel(b) {
   if (m.times) agendaEm = 0; delete c.paginas; delete c.meus; c.pgs = pgs; conf.painel = c; guarda(); return { painel: painelInfo() };
 }
 const continua = () => { const c = conf.continua; if (!c) return null; const { url, ...r } = c; return r; };
-const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo(), alma: almaInfo(), ps: psInfo(), apagou });
+const painelInfo = () => ({ cfg: pcfg(), ligado: Date.now() - visto.em < 20000, app: visto.app || '', w: visto.w, h: visto.h, tempo, jogo: jogoAgora(), jogos: jogosDia(), jogoTv: jogoTvInfo(), lances: lancesAgora(), continua: continua(), bx: bxPainel(), al: alarmeInfo(), alma: almaInfo(), ps: psInfo(), apagou });
 
 // ---------- futebol ao vivo (placar publico da ESPN) ----------
 const ESPN = process.env.HD_ESPN || 'https://site.api.espn.com', ESCUDO = process.env.HD_ESCUDO || 'https://a.espncdn.com';
 let agenda = conf.agenda || [], agendaEm = 0, agendaIndo = false, hist = new Map(), lances = [], golN = Date.now(), olhou = new Map(), vivoIndo = false; // hist: id -> { x, l: placar de cada instante }, para o Sem spoiler poder atrasar
 const ultJ = id => hist.get(id)?.l.at(-1)?.j, findou = j => !!j && (j.fase === 'fim' || j.fase === 'adiado');
 const pegaJson = async u => { const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 HomeDesk' }, signal: AbortSignal.timeout(15000) }); if (!r.ok) throw 'placar ' + r.status; return r.json(); };
-const ladoDe = c => ({ id: String(c.team?.id || c.id || ''), nome: String(c.team?.shortDisplayName || c.team?.displayName || '').slice(0, 40), sigla: String(c.team?.abbreviation || '').slice(0, 4), cor: /^[0-9a-f]{6}$/i.test(c.team?.color || '') ? c.team.color : '', cor2: /^[0-9a-f]{6}$/i.test(c.team?.alternateColor || '') ? c.team.alternateColor : '', casa: c.homeAway === 'home' });
+const ladoDe = c => ({ id: String(c.team?.id || c.id || ''), nome: String(c.team?.shortDisplayName || c.team?.displayName || '').slice(0, 40), cheio: String(c.team?.displayName || '').slice(0, 60), sigla: String(c.team?.abbreviation || '').slice(0, 4), cor: /^[0-9a-f]{6}$/i.test(c.team?.color || '') ? c.team.color : '', cor2: /^[0-9a-f]{6}$/i.test(c.team?.alternateColor || '') ? c.team.alternateColor : '', casa: c.homeAway === 'home' });
 async function buscaAgenda() {
   if (agendaIndo || Date.now() - agendaEm < 3 * 3600e3) return; agendaIndo = true; agendaEm = Date.now(); const o = []; let ruim = false;
   for (const t of pcfg().times) try {
@@ -392,7 +392,7 @@ function leJogo(e, x) {
   const c = e.competitions?.[0], st = c?.status || e.status || {}, nt = st.type?.name || '', l = (c?.competitors || []).map(k => ({ ...ladoDe(k), gols: parseInt(k.score, 10) || 0 })); if (l.length !== 2) return null;
   const meu = l.find(k => k.id === x.meu) || l[0], ele = l.find(k => k !== meu), fase = st.type?.state === 'post' ? (/POSTPON|CANCEL|ABANDON/.test(nt) ? 'adiado' : 'fim') : st.type?.state === 'pre' ? 'antes' : /HALF_?TIME/.test(nt) ? 'intervalo' : 'jogando';
   const det = (c.details || []).map(d => ({ gol: !!d.scoringPlay && !d.shootout, verm: !!d.redCard, contra: !!d.ownGoal, pen: !!d.penaltyKick, time: String(d.team?.id || ''), min: String(d.clock?.displayValue || '').slice(0, 8), quem: String(d.athletesInvolved?.[0]?.shortName || d.athletesInvolved?.[0]?.displayName || '').slice(0, 40) }));
-  return { id: x.id, em: x.em, camp: x.camp, meu, ele, fase, min: String(st.displayClock || '').slice(0, 8), det };
+  return { id: x.id, em: x.em, camp: x.camp, meu, ele, fase, min: String(st.displayClock || '').slice(0, 8), seg: Number.isFinite(+st.clock) ? +st.clock : 0, per: +st.period || 0, det };
 }
 const lance = (tipo, j, extra = {}) => { lances.push({ id: ++golN, em: Date.now(), tipo, meu: j.meu, ele: j.ele, min: j.min, quem: '', jogo: j.id, ...extra }); lances = lances.slice(-30); };
 function compara(a, b) { // o que mudou entre duas fotos do mesmo jogo
@@ -410,17 +410,46 @@ function compara(a, b) { // o que mudou entre duas fotos do mesmo jogo
 async function olhaJogo() {
   const ts = pcfg().times; if (!ts.length || vivoIndo) return; await buscaAgenda().catch(() => { agendaIndo = false; }); const ag = Date.now(), gr = new Map();
   for (const x of agenda) { const u = ultJ(x.id); if (!ts.includes(x.meu) || findou(u) || ag < x.em - 12 * 60000 || ag > x.em + (u ? 4 : 3) * 3600e3) continue; const k = x.liga + diaNY(x.em); (gr.get(k) || gr.set(k, []).get(k)).push(x); }
-  const vez = [...gr].filter(([k, l]) => ag - (olhou.get(k) || 0) >= (l.every(x => ultJ(x.id)?.fase === 'antes' && ag < x.em - 60000) ? 60000 : 18000)); if (!vez.length) return; vivoIndo = true;
+  const vez = [...gr].filter(([k, l]) => ag - (olhou.get(k) || 0) >= (l.every(x => ultJ(x.id)?.fase === 'antes' && ag < x.em - 60000) ? 60000 : l.some(x => ultJ(x.id)?.fase !== 'jogando' && Math.abs(ag - x.em) < 9 * 60000) ? 6000 : 18000)); if (!vez.length) return; vivoIndo = true;
   try { await Promise.all(vez.map(async ([k, l]) => { olhou.set(k, ag); try { const j = await pegaJson(`${ESPN}/apis/site/v2/sports/soccer/${l[0].liga}/scoreboard?dates=${diaNY(l[0].em)}`);
-    for (const x of l) { const e = (j.events || []).find(q => String(q.id) === x.id), n = e && leJogo(e, x), u = ultJ(x.id); if (!n) continue; if (u) compara(u, n); const h = hist.get(x.id) || hist.set(x.id, { x, l: [] }).get(x.id); h.l.push({ t: Date.now(), j: n }); h.l = h.l.slice(-40); } } catch {} }));
+    for (const x of l) { const e = (j.events || []).find(q => String(q.id) === x.id), n = e && leJogo(e, x), u = ultJ(x.id); if (!n) continue; if (u) compara(u, n); const h = hist.get(x.id) || hist.set(x.id, { x, l: [] }).get(x.id); h.l.push({ t: Date.now(), j: n }); h.l = h.l.slice(-60); if (n.fase === 'jogando') { pendura(x.id); narra(x, n).catch(() => {}); } } } catch {} }));
     for (const [id, h] of hist) if (Date.now() - h.l.at(-1).t > 20 * 3600e3) hist.delete(id);
   } finally { vivoIndo = false; }
 }
 setInterval(() => olhaJogo().catch(() => { vivoIndo = false; }), 5000); setTimeout(() => olhaJogo().catch(() => {}), 1500);
-const atraso = () => pcfg().spoiler ? 120000 : 0;
+// ---------- no tempo da TV ----------
+// A TV mostra o jogo atrasado, e o placar chega antes. So o jogo que esta na TV espera; os outros aparecem na hora.
+// O atraso vem de quem aperta no apito inicial, ou do relogio que aparece na TV. Sem isso, vale o do ultimo jogo, e na primeira vez 2 minutos.
+const sinc = new Map(); let pend = null, vendoEm = 0, vendoId = '';
+const naTvJogo = () => { // qual jogo a TV esta mostrando: tem jogo de um time dele agora, a TV esta ligada e nao ha filme, serie nem videogame
+  const ts = pcfg().times, vivos = [...hist.values()].filter(h => ts.includes(h.x.meu) && ['jogando', 'intervalo'].includes(h.l.at(-1)?.j.fase)).map(h => h.x), l = vivos.length ? vivos : agenda.filter(x => ts.includes(x.meu) && Math.abs(x.em - Date.now()) < 12 * 60000), x = l.find(q => sinc.has(q.id)) || l.find(q => q.meu === '874') || l[0];
+  if (!x) return ''; const outro = !tv.acesa || tv.estado !== 'ok' || jogandoPs(tv) || (tv.toca?.toca && tv.toca.dur > 0) || /^(Lumen|Vibe|Netflix)$/.test(tv.app?.nome || '');
+  if (!outro) { vendoEm = Date.now(); vendoId = x.id; } return vendoId === x.id && Date.now() - vendoEm < 6 * 60000 ? x.id : ''; }; // pausa curta ou troca de canal nao solta
+const lagTv = id => Math.min(600000, Math.max(0, sinc.get(id) ?? conf.tvAtraso ?? 120000)) + 4000, atraso = id => id && id === naTvJogo() ? lagTv(id) : pcfg().spoiler ? Math.max(120000, conf.tvAtraso || 0) : 0;
+const segJogo = id => { const h = hist.get(id)?.l.at(-1); return h?.j.fase === 'jogando' && h.j.seg % 2700 ? h.j.seg + (Date.now() - h.t) / 1000 : null; }, guardaLag = (id, ms) => { ms = Math.round(Math.max(0, Math.min(600000, ms))); sinc.set(id, ms); conf.tvAtraso = ms; guarda(); return ms; };
+// apertou antes de o placar saber que comecou: guarda a hora e faz a conta quando souber
+function pendura(id) { const h = hist.get(id), u = h?.l.at(-1); if (!pend || pend.id !== id || !u || u.j.seg % 2700 === 0 || Date.now() - pend.t > 15 * 60000) return; const s = u.j.seg - (u.j.per > 1 ? 2700 : 0); if (u.j.per < pend.per || s > 900) return; guardaLag(id, pend.t - (u.t - s * 1000)); pend = null; }
+const jogoDaTv = () => { const id = naTvJogo() || vendoId, x = [...[...hist.values()].map(h => h.x), ...agenda].find(q => q.id === id) || agenda.find(q => pcfg().times.includes(q.meu) && q.em - Date.now() < 15 * 60000 && q.em > Date.now() - 12 * 60000); return x || null; };
+const mApito = async b => { const x = jogoDaTv(); if (!x || (b.id && b.id !== x.id)) throw 'Não tem jogo começando agora'; if (Date.now() < x.em - 3 * 60000) throw 'Ainda falta para o jogo começar'; vendoEm = Date.now(); vendoId = x.id; const u = hist.get(x.id)?.l.at(-1)?.j, per = u && (u.fase === 'intervalo' || u.per > 1) ? 2 : 1; pend = { id: x.id, t: Date.now(), per }; pendura(x.id); return { msg: 'Certo! O Moto vai no tempo da sua TV', jogoTv: jogoTvInfo() }; };
+const mRelogioTv = async b => { const x = jogoDaTv(); if (!x) throw 'Não tem jogo agora'; const s = segJogo(x.id); if (s == null) throw 'Nos acréscimos e no intervalo não dá para acertar'; const m = +b.seg; if (!(m >= 0 && m < 7800)) throw 'Tempo inválido'; vendoEm = Date.now(); vendoId = x.id; if (m > s + 20) throw 'A sua TV não pode estar na frente do jogo'; guardaLag(x.id, (s - m) * 1000); return { msg: 'Acertei com a sua TV', jogoTv: jogoTvInfo() }; };
+const apitoAviso = () => { if (!pcfg().gol) return null; const x = agenda.find(q => pcfg().times.includes(q.meu) && q.em > Date.now() - 6 * 60000 && q.em - Date.now() < 32 * 60000 && !sinc.has(q.id) && pend?.id !== q.id); return x ? { id: x.id, em: x.em, nome: x.lados.map(l => l.nome).join(' x ') } : null; };
+function jogoTvInfo() { const x = jogoDaTv(); if (!x) return null; const s = segJogo(x.id), u = hist.get(x.id)?.l.at(-1)?.j; return { id: x.id, em: x.em, nome: x.lados.map(l => l.nome).join(' x '), certo: sinc.has(x.id) || pend?.id === x.id, vendo: naTvJogo() === x.id, seg: s == null ? null : Math.max(0, Math.round(s - (lagTv(x.id) - 4000) / 1000)), fase: u?.fase || 'antes' }; }
+// ---------- a narracao escrita do placar: penalti, trave, chance e VAR. se ela nao vier, nada disso acontece ----------
+const lidas = new Map();
+const LE = [['perdeu', /penalty (?:missed|saved)|(?:misses|missed) (?:the |a )?penalty/i], ['var_fim', /\bVAR\b.{0,20}decision/i], ['var', /\bVAR\b.{0,20}(?:check|review)|video review|under review/i], ['penalti', /^penalty (?!shoot|kick shoot)[^.!]{2,45}\.|penalty conceded by|foul in the penalty area/i], ['trave', /hits? the (?:left |right )?(?:post|bar|crossbar|woodwork)/i], ['perigo', /^attempt saved\.|is close|just a bit too high|just wide/i]];
+function classifica(t, j) { const q = LE.find(([, r]) => r.test(t)); if (!q) return null; const pos = s => { const l = [s.cheio, s.nome].filter(n => n && n.length > 2).map(n => t.indexOf(n)).filter(i => i >= 0); return l.length ? Math.min(...l) : 1e9; }, a = pos(j.meu), b = pos(j.ele); let de = a === b ? '' : a < b ? 'meu' : 'ele'; if (de && /conceded by/i.test(t)) de = de === 'meu' ? 'ele' : 'meu'; return { tipo: q[0], de }; }
+async function narra(x, j) {
+  const L = lidas.get(x.id) || lidas.set(x.id, { v: new Set(), em: 0, pri: true, ult: {}, ruim: 0 }).get(x.id); if (Date.now() - L.em < 12000 || L.ruim > 5) return; L.em = Date.now(); let r; try { r = await pegaJson(`${ESPN}/apis/site/v2/sports/soccer/${x.liga}/summary?event=${x.id}`); L.ruim = 0; } catch { L.ruim++; return; }
+  const l = [...(Array.isArray(r.commentary) ? r.commentary : []), ...(Array.isArray(r.keyEvents) ? r.keyEvents : [])].map(c => ({ t: String(c?.text || '').slice(0, 300), m: String(c?.time?.displayValue || c?.clock?.displayValue || c?.play?.clock?.displayValue || ''), w: Date.parse(c?.play?.wallclock || c?.wallclock || '') || 0 })).filter(c => c.t), mi = parseInt(j.min) || 0;
+  for (const c of l) { const k = c.m + c.t.slice(0, 90); if (L.v.has(k)) continue; L.v.add(k); if (L.pri) continue; const q = classifica(c.t, j); if (!q || (!q.de && q.tipo !== 'var' && q.tipo !== 'var_fim')) continue; if (parseInt(c.m) && mi - parseInt(c.m) > 3) continue;
+    if (Date.now() - (L.ult[q.tipo] || 0) < { perigo: 240000, penalti: 150000, var: 120000 }[q.tipo] || (q.tipo === 'perigo' && q.de !== 'meu')) continue;
+    if (q.tipo === 'penalti' && lances.some(g => g.jogo === x.id && ['gol', 'contra', 'perdeu'].includes(g.tipo) && Date.now() - g.em < 90000)) continue;
+    L.ult[q.tipo] = Date.now(); lance(q.tipo, j, { de: q.de || undefined, min: c.m || j.min }); if (c.w && Date.now() - c.w < 180000 && c.w <= Date.now()) lances.at(-1).em = c.w; }
+  L.pri = false; if (lidas.size > 8) lidas.delete(lidas.keys().next().value);
+}
 function jogosTodos() { // cada jogo como o painel deve mostrar agora
-  const ts = pcfg().times, lim = Date.now() - atraso(), xs = [...[...hist.values()].map(h => h.x), ...agenda].filter((x, i, l) => ts.includes(x.meu) && l.findIndex(y => y.id === x.id) === i);
-  return xs.map(x => { const h = hist.get(x.id), f = h && [...h.l].reverse().find(q => q.t <= lim); if (f) { const { det, ...j } = f.j; return j.fase === 'adiado' ? null : { ...j, t: f.t, gols: det.filter(g => g.gol).map(g => ({ min: g.min, quem: g.quem, meu: g.time === j.meu.id })) }; }
+  const ts = pcfg().times, xs = [...[...hist.values()].map(h => h.x), ...agenda].filter((x, i, l) => ts.includes(x.meu) && l.findIndex(y => y.id === x.id) === i);
+  return xs.map(x => { const h = hist.get(x.id), lim = Date.now() - atraso(x.id), f = h && [...h.l].reverse().find(q => q.t <= lim); if (f) { const { det, ...j } = f.j; return j.fase === 'adiado' ? null : { ...j, t: f.t, gols: det.filter(g => g.gol).map(g => ({ min: g.min, quem: g.quem, meu: g.time === j.meu.id })) }; }
     if (x.em < Date.now() && !h) return null; const meu = x.lados.find(l => l.id === x.meu) || x.lados[0]; return { id: x.id, em: x.em, camp: x.camp, meu, ele: x.lados.find(l => l !== meu), fase: 'antes', min: '' }; }).filter(Boolean).sort((a, b) => a.em - b.em); // sem foto antiga ainda (Sem spoiler ligado agora): mostra so o horario
 }
 function jogoAgora(l = jogosTodos()) { // o jogo que o painel mostra: o de agora, o que acabou ha pouco ou o proximo
@@ -508,6 +537,19 @@ const jogandoPs = t => ps.jogo && Date.now() - ps.viu < 6e5 && (t.estado !== 'ok
 const psTela = () => { const m = Math.floor((Date.now() - ps.desde) / 6e4); return { id: '', app: 'PS4', tipo: 'jogo', toca: true, titulo: ps.jogo, sub: m < 1 ? 'Começou agora' : m < 60 ? `Jogando há ${m} min` : `Jogando há ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`, arte: ps.arte, em: Date.now() }; };
 const psInfo = () => ({ on: !!ps.r, st: ps.st, jogo: ps.jogo });
 
+// ---------- a camisa da temporada: so as cores, nunca escudo nem marca. procura sozinho de tempos em tempos; se nao achar, fica a que ja tem ----------
+const COR = /^#[0-9a-f]{6}$/i, kitOk = k => k && COR.test(k.corpo || '') ? { corpo: k.corpo, ...(COR.test(k.det || '') && { det: k.det }), ...(COR.test(k.cor2 || '') && { cor2: k.cor2 }), ...(COR.test(k.manga || '') && { manga: k.manga }), ...(COR.test(k.short || '') && { short: k.short }), ...(['listras', 'finas', 'faixa', 'aros'].includes(k.pano) && { pano: k.pano }) } : null;
+const kitsAqui = () => { try { return JSON.parse(fs.readFileSync(path.join(AQUI, 'camisas.json'), 'utf8')).kits.map(kitOk); } catch { return []; } };
+async function buscaKits() {
+  if (Date.now() - (conf.kitsEm || 0) < 3 * 864e5) return; conf.kitsEm = Date.now(); let k = null;
+  try { const r = await fetch(RAIZ + '/homedesk/camisas.json', { signal: AbortSignal.timeout(15000) }); if (r.ok) { const l = ((await r.json()).kits || []).slice(0, 4).map(kitOk); if (l[0]) k = l; } } catch {}
+  try { const r = await fetch((process.env.HD_WIKI || 'https://en.wikipedia.org') + '/w/index.php?title=Sport_Club_Corinthians_Paulista&action=raw', { headers: { 'user-agent': 'HomeDesk (painel de casa)' }, signal: AbortSignal.timeout(20000) }); const s = r.ok ? (await r.text()).slice(0, 60000) : '', c = (n, i) => { const m = s.match(new RegExp('\\|\\s*' + n + i + '\\s*=\\s*#?([0-9a-fA-F]{6})\\b')); return m ? '#' + m[1].toLowerCase() : ''; };
+    if (c('body', 1) && c('body', 2)) { k ||= kitsAqui(); for (const [i, q] of [[1, 0], [2, 1], [3, 3]]) if (c('body', i)) k[q] = { ...(k[q]?.corpo === c('body', i) ? k[q] : {}), corpo: c('body', i), ...(c('leftarm', i) && { manga: c('leftarm', i) }), ...(c('shorts', i) && { short: c('shorts', i) }) }; } } catch {}
+  if (k) conf.kits = k; guarda();
+}
+setTimeout(() => buscaKits().catch(() => {}), 40000).unref?.(); setInterval(() => buscaKits().catch(() => {}), 6 * 36e5).unref?.();
+const kitsAgora = () => pcfg().times.includes('874') ? (Array.isArray(conf.kits) && conf.kits[0] ? conf.kits : kitsAqui()) : [];
+
 // ---------- icone do aplicativo que esta aberto na TV ----------
 const semIcone = new Map();
 async function icone(id) {
@@ -516,7 +558,7 @@ async function icone(id) {
   if (!b) try { const a = String((await adb(['shell', `pm path ${id}`], 8000)).so).match(/^package:(\/[\w\/.=~+-]+base\.apk)/m)?.[1]; if (a) { const l = String((await adb(['shell', `unzip -l '${a}' | grep -E 'res/mipmap-(xxxhdpi|xxhdpi|xhdpi)[^/]*/[a-z_]+\\.(png|webp)$'`], 15000)).so).split('\n').map(x => x.trim().split(/\s+/).pop()).filter(x => /^res\/[\w\/.-]+$/.test(x) && !/foreground|background|monochrome|banner|_f\.|_b\./.test(x)), v = ['xxxhdpi', 'xxhdpi', 'xhdpi'].map(q => l.find(x => x.includes('-' + q) && /ic_launcher\.|icon|icone|logo/.test(x))).find(Boolean); if (v) { const q = await adb(['exec-out', `unzip -p '${a}' '${v}'`], 15000, { encoding: 'buffer' }); if (tipoDe(q.so)) b = q.so; } } } catch {}
   if (b) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); } return b;
 }
-const lancesAgora = () => { const z = atraso(), ts = pcfg().times; return pcfg().gol ? lances.filter(l => l.teste || ts.includes(l.meu.id)).map(l => ({ ...l, em: l.em + (l.teste ? 0 : z) })).filter(l => l.em <= Date.now() && l.em > Date.now() - 90000) : []; };
+const lancesAgora = () => { const ts = pcfg().times; return pcfg().gol ? lances.filter(l => l.teste || ts.includes(l.meu.id)).map(l => ({ ...l, em: l.em + (l.teste ? 0 : atraso(l.jogo)) })).filter(l => l.em <= Date.now() && l.em > Date.now() - 90000) : []; };
 async function escudo(id) { // guarda no Moto depois da primeira vez
   const d = path.join(DIR, 'escudos'), f = path.join(d, id + '.png'); try { return fs.readFileSync(f); } catch {}
   const r = await fetch(`${ESCUDO}/i/teamlogos/soccer/500/${id}.png`, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw 'Sem escudo'; const b = Buffer.from(await r.arrayBuffer()); if (b.length > 800000 || b.length < 100 || b.readUInt32BE(0) !== 0x89504e47) throw 'Sem escudo'; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); return b;
@@ -534,14 +576,14 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: jogandoPs(t) ? { ok: t.estado === 'ok', acesa: true, app: 'PS4', id: '', toca: psTela(), vol: t.vol ?? null } : { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, trofeu: ps.trofeu && Date.now() - ps.trofeu.id < 3e5 ? ps.trofeu : null, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
+  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: jogandoPs(t) ? { ok: t.estado === 'ok', acesa: true, app: 'PS4', id: '', toca: psTela(), vol: t.vol ?? null } : { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, trofeu: ps.trofeu && Date.now() - ps.trofeu.id < 3e5 ? ps.trofeu : null, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), kits: kitsAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
 }
 
 // ---------- o Moto percebe a casa ----------
 // O que alguem muda pelo celular chega nele como uma frase curta, sem dizer quem foi. Nada fica guardado em arquivo.
 let feitos = [], nFeito = Date.now();
 const anotaF = (k, t) => { const u = feitos.at(-1); if (u && u.k === k && Date.now() - u.em < 6000) { u.t = t; u.em = Date.now(); return; } feitos.push({ id: ++nFeito, k, em: Date.now(), t }); feitos = feitos.slice(-8); };
-const LIGA = { clima: 'o clima no painel', noite: 'a tela apagada de noite', toque: 'a volta para a TV pelo toque', trava: 'a trava do toque', auto: 'a troca sozinha de tela', gol: 'o aviso de gol', torcida: 'o som da torcida', clareia: 'a tela clareando antes do alarme', av: 'eu na tela', avtv: 'eu nas telas da TV', voz: 'a minha voz', sozinho: 'eu me atualizar sozinho', luzauto: 'o brilho que acompanha a luz da sala', mao: 'a mão que pausa a TV', batida: 'as batidinhas no móvel', guardiao: 'o meu trabalho de guardar a casa' };
+const LIGA = { clima: 'o clima no painel', noite: 'a tela apagada de noite', toque: 'a volta para a TV pelo toque', trava: 'a trava do toque', auto: 'a troca sozinha de tela', gol: 'o aviso de gol', torcida: 'o som da torcida', clareia: 'a tela clareando antes do alarme', av: 'eu na tela', avtv: 'eu nas telas da TV', voz: 'a minha voz', sozinho: 'eu me atualizar sozinho', luzauto: 'o brilho que acompanha a luz da sala', mao: 'a mão que pausa a TV', batida: 'as batidinhas no móvel', ouvir: 'os meus ouvidos', guardiao: 'o meu trabalho de guardar a casa' };
 function contaF(b, c0, r) {
   const a = b.a, T = { mais: ['som', 'aumentaram o som da TV'], menos: ['som', 'abaixaram o som da TV'], mudo: ['som', 'mexeram no mudo da TV'], toca: ['pausa', 'apertaram play ou pausa pelo celular'] };
   if (a === 'tecla') { const q = T[b.t]; return q && anotaF(...q); }
@@ -706,9 +748,9 @@ Responda só com JSON: {"dia":"até 3 frases curtas","raizes":["até 12 frases c
   alma.mem = alma.mem.filter(m => diaDe(m.em) === hoje); alma.dia = hoje; guardaAlma();
 }
 // divide o que resta da cota gratis ate as 22h, para ele nao apagar no meio da tarde
-const ritmo = () => { const l = local(), falta = Math.max(1800, (22 - l.getUTCHours()) * 3600 - l.getUTCMinutes() * 60); return Math.min(600, falta / Math.max(1, 400 - cota.n)); };
+const ritmo = () => { const l = local(), h = l.getUTCHours(); if (h < 6) return 1500; const vazia = [...cels.values()].some(x => x.resp) && !presenca.n && !(tv.estado === 'ok' && tv.acesa); if (vazia) return 900; const falta = Math.max(1800, (23.5 - h) * 3600 - l.getUTCMinutes() * 60), resta = 400 - cota.n; return falta / 120 <= resta ? 120 : Math.min(600, falta / Math.max(1, resta)); };
 // copia do que ele sente, para ele nao perder nada se o painel fechar. so numeros, e nenhuma tela mostra
-const HUMOR = path.join(DIR, 'humor.json'), KJ = ['son', 'ene', 'ale', 'pre', 'cuid', 'ten', 'car', 'ted', 'exc', 'cur', 'ver', 'org', 'fru', 'tei', 'sau', 'med', 'ali', 'cari', 'emp'];
+const HUMOR = path.join(DIR, 'humor.json'), KJ = ['son', 'ene', 'ale', 'pre', 'cuid', 'ten', 'car', 'ted', 'exc', 'cur', 'ver', 'org', 'fru', 'tei', 'sau', 'med', 'ali', 'cari', 'emp', 'inv', 'cul', 'nos', 'com', 'des', 'sol'];
 let humor = null; try { humor = JSON.parse(fs.readFileSync(HUMOR, 'utf8')); } catch {}
 function sinto(s) {
   if (s && s.J && Number.isFinite(s.em) && s.em <= Date.now() + 6e4 && s.em >= (humor?.em || 0)) {
@@ -718,7 +760,7 @@ function sinto(s) {
   }
   return { s: humor };
 }
-const SENTE = { ver: 'vergonha', org: 'orgulho', fru: 'frustração', tei: 'teimosia', sau: 'saudade de gente', med: 'medo', ali: 'alívio', cari: 'carinho', emp: 'empolgação' };
+const SENTE = { ver: 'vergonha', org: 'orgulho', fru: 'frustração', tei: 'teimosia', sau: 'saudade de gente', med: 'medo', ali: 'alívio', cari: 'carinho', emp: 'empolgação', inv: 'inveja', cul: 'culpa', nos: 'nostalgia', com: 'compaixão', des: 'desprezo', sol: 'solidão' };
 const tambem = o => o && typeof o === 'object' ? Object.entries(o).filter(([k, v]) => SENTE[k] && +v > .3).slice(0, 4).map(([k, v]) => `${SENTE[k]}${v > .6 ? ' forte' : ''}`).join(', ') : '';
 async function pensar(b) {
   if (b.toque) { if (alma) alma.toque = Date.now(); } if (!chaveG()) return { st: 'chave' }; if (pensaIndo) return { st: 'indo' }; const h = new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 10); if (cota.dia !== h) { cota.dia = h; cota.n = 0; }
@@ -737,7 +779,7 @@ async function pensar(b) {
     const falta = (alma.dormiu || 0) - Date.now(); if (falta > 20000 && alma.cama && !/dormindo/.test(String(b.onde || ''))) { const p = Math.min(1, falta / alma.cama); alma.corpo.sono = Math.max(alma.corpo.sono, .1 + .6 * p); alma.dormiu = p > .7 ? 0 : Date.now(); }
     const sonoAntes = podeSono(), r = await gemini(instrucao({ ...b, evento: ev }), undefined, FORMA(b.area === 'canto', sonoAntes)); alma.pensou = Date.now(); cota.n++; cota.st = ''; const passos = passosOk(r?.passos, sonoAntes).filter(q => !ATIV[q.a] || ativDe(b.area === 'canto', sonoAntes).includes(q.a)); if (!passos.length) passos.push({ a: 'fica', s: 20 });
     alma.sinto = tx(r.sinto, 160) || alma.sinto; for (const k in alma.corpo) alma.corpo[k] = lim1(r.corpo?.[k], 0, 1, alma.corpo[k]); const m = tx(r.lembranca, 160); if (m) alma.mem.push({ em: Date.now(), t: m }); alma.mem = alma.mem.slice(-80); if (passos.some(q => q.a === 'dormir')) { alma.cama = passos.find(q => q.a === 'dormir').s * 1000; alma.dormiu = Date.now() + alma.cama; alma.corpo.sono = .1; alma.corpo.energia = .85; } else if (descansado()) alma.corpo.sono = Math.min(alma.corpo.sono, .4); alma.fiz.push(fezT(passos)); if (!alma.mexeu || passos.some(q => q.a === 'vai' || q.a === 'anda' || q.a === 'pipoca' || ATIV[q.a])) alma.mexeu = Date.now(); alma.fiz = alma.fiz.slice(-12); guardaAlma();
-    return { passos, volto: Math.max(ritmo(), Date.now() - alma.nasceu < 3 * 864e5 ? lim1(r.volto, 35, 180, 80) : lim1(r.volto, 80, 600, 180)), corpo: alma.corpo };
+    return { passos, volto: Math.max(ritmo(), 60), corpo: alma.corpo };
   } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: .7 }[q] || .7) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
 }
 async function mudaChave(b) {
@@ -769,7 +811,7 @@ if (fs.existsSync(path.join(DIR, 'voltou'))) { const v = le(path.join(DIR, 'volt
 // o laco que me ligou e de uma versao antiga, sem a volta automatica: troca ele uma vez
 if (!process.env.HD_LACO && /^\d+$/.test(le(path.join(DIR, 'laco')).trim())) setTimeout(() => { spawn('bash', [path.join(AQUI, 'homedesk.sh'), 'reinicia'], { detached: true, stdio: 'ignore' }).unref(); }, 5000);
 const DO_DONO = {
-  painel: mudaPainel, alarme: mudaAlarme, pareia: mPareia, mexe: mMexe,
+  painel: mudaPainel, alarme: mudaAlarme, apito: mApito, relogiotv: mRelogioTv, pareia: mPareia, mexe: mMexe,
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
@@ -821,7 +863,7 @@ const srv = http.createServer(async (q, r) => {
     const papel = papelDe(q); if (!papel) return manda2(401, { erro: 'Entra de novo' });
     if (papel === 'dono' && (url === '/api/estado' || url === '/api/avisos')) viuCel(ip);
     if (url === '/api/estado') return manda2(200, await estado(papel));
-    if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '', mexeram: conf.mexeram || 0 }); } return manda2(200, o); }
+    if (url === '/api/avisos') { const t = await leTv(), o = { papel, acesa: t.estado === 'ok' && !!t.acesa }; if (papel === 'dono') { const m = await leMoto(); Object.assign(o, { bat: m.bat, ponte: m.ponte, lumen: t.lumen || '', mexeram: conf.mexeram || 0, apito: apitoAviso() }); } return manda2(200, o); }
     if (url === '/api/painel') { const z = (q.url.split('?t=')[1] || '').match(/^(\d{2,5})x(\d{2,5})(?:&v=([\d.]{1,20}))?(?:&a=(\d{1,9}))?(?:&f=(-?\d{1,3}))?(?:&q=([a-z]{1,10}))?$/); if (z) { visto = { em: Date.now(), w: +z[1], h: +z[2], app: z[3] || '' }; if (z[4]) alPegou = +z[4]; if (z[6]) apagou = [{ em: Date.now(), t: z[6] }, ...apagou].slice(0, 6); if (z[5] && +z[5] !== conf.fuso) { conf.fuso = +z[5]; conf.alRev++; guarda(); } } return manda2(200, await painelDados(papel)); }
     if (url === '/api/arte') { const h = (q.url.split('?')[1] || '').match(/^[0-9a-f]{20}$/)?.[0], d = h && await pegaArte(h).catch(e => { if (psCs.includes(h)) { psRuim.add(h); ps.arte = psCs.find(x => !psRuim.has(x)) || ''; anota('A capa do jogo não abriu' + (ps.arte ? ', tentando outra' : '')); if (!ps.arte) setTimeout(() => { psRuim.clear(); }, 6e5).unref?.(); } return null; }); if (!d) return manda2(404, { erro: 'Sem capa' }); r.writeHead(200, { 'content-type': tipoDe(d), 'cache-control': 'max-age=604800' }); return r.end(d); }
     if (url === '/api/escudo') { const id = (q.url.split('?')[1] || '').match(/^\d{1,8}$/)?.[0]; if (!id) return manda2(404, { erro: 'Não existe' }); const d = await escudo(id).catch(() => null); if (!d) return manda2(404, { erro: 'Sem escudo' }); r.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=604800' }); return r.end(d); }
