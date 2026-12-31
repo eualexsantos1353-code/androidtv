@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.10.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.11.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -331,7 +331,7 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true, ouvir: false };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true, ouvir: false, papo: true, vozp: 'Puck' };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
@@ -352,10 +352,10 @@ async function achaCidade(nome) {
 }
 async function mudaPainel(b) {
   const c = pcfg(), m = b.muda || {};
-  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho', 'luzauto', 'mao', 'batida', 'guardiao', 'ouvir']) if (typeof m[k] === 'boolean') c[k] = m[k];
+  for (const k of ['toca', 'avisos', 'clima', 'noite', 'toque', 'trava', 'auto', 'botoes', 'gol', 'torcida', 'spoiler', 'liga', 'clareia', 'av', 'avtv', 'voz', 'sozinho', 'luzauto', 'mao', 'batida', 'guardiao', 'ouvir', 'papo']) if (typeof m[k] === 'boolean') c[k] = m[k];
   if (['ceu', 'branco', 'cor'].includes(m.num)) c.num = m.num; if ([0, 5, 30].includes(m.some)) c.some = m.some;
   if ([0, 1, 2].includes(m.jeito)) c.jeito = m.jeito; if ([0, 60, 90, 120].includes(m.dormiu)) c.dormiu = m.dormiu;
-  if (['fraco', 'cheio', 'nada'].includes(m.madruga)) c.madruga = m.madruga;
+  if (['fraco', 'cheio', 'nada'].includes(m.madruga)) c.madruga = m.madruga; if (VOZES.includes(m.vozp)) c.vozp = m.vozp;
   if (Object.hasOwn(PAGINAS, m.fixa || '')) c.fixa = m.fixa;
   if (typeof m.recado === 'string') c.recado = m.recado.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (Array.isArray(m.times)) c.times = PADRAO.times.filter(t => m.times.includes(t));
@@ -599,7 +599,7 @@ async function painelDados(papel) {
 // O que alguem muda pelo celular chega nele como uma frase curta, sem dizer quem foi. Nada fica guardado em arquivo.
 let feitos = [], nFeito = Date.now();
 const anotaF = (k, t) => { const u = feitos.at(-1); if (u && u.k === k && Date.now() - u.em < 6000) { u.t = t; u.em = Date.now(); return; } feitos.push({ id: ++nFeito, k, em: Date.now(), t }); feitos = feitos.slice(-8); };
-const LIGA = { clima: 'o clima no painel', noite: 'a tela apagada de noite', toque: 'a volta para a TV pelo toque', trava: 'a trava do toque', auto: 'a troca sozinha de tela', gol: 'o aviso de gol', torcida: 'o som da torcida', clareia: 'a tela clareando antes do alarme', av: 'eu na tela', avtv: 'eu nas telas da TV', voz: 'a minha voz', sozinho: 'eu me atualizar sozinho', luzauto: 'o brilho que acompanha a luz da sala', mao: 'a mão que pausa a TV', batida: 'as batidinhas no móvel', ouvir: 'os meus ouvidos', guardiao: 'o meu trabalho de guardar a casa' };
+const LIGA = { clima: 'o clima no painel', noite: 'a tela apagada de noite', toque: 'a volta para a TV pelo toque', trava: 'a trava do toque', auto: 'a troca sozinha de tela', gol: 'o aviso de gol', torcida: 'o som da torcida', clareia: 'a tela clareando antes do alarme', av: 'eu na tela', avtv: 'eu nas telas da TV', voz: 'a minha voz', sozinho: 'eu me atualizar sozinho', luzauto: 'o brilho que acompanha a luz da sala', mao: 'a mão que pausa a TV', batida: 'as batidinhas no móvel', ouvir: 'os meus ouvidos', papo: 'a conversa por voz', guardiao: 'o meu trabalho de guardar a casa' };
 function contaF(b, c0, r) {
   const a = b.a, T = { mais: ['som', 'aumentaram o som da TV'], menos: ['som', 'abaixaram o som da TV'], mudo: ['som', 'mexeram no mudo da TV'], toca: ['pausa', 'apertaram play ou pausa pelo celular'] };
   if (a === 'tecla') { const q = T[b.t]; return q && anotaF(...q); }
@@ -798,6 +798,46 @@ async function pensar(b) {
     return { passos, volto: Math.max(ritmo(), 60), corpo: alma.corpo };
   } catch (e) { const q = typeof e === 'string' ? e : 'fora'; if (q === 'fora' && typeof e !== 'string') console.error(e); cota.st = q; cota.ate = Date.now() + ({ limite: 20, recusada: 60, rede: 2, fora: .7 }[q] || .7) * 60000; if (alma?.fiz.length === 0 && !alma.mem.length && alma.sinto.startsWith('acabei')) alma = null; return { st: q }; } finally { pensaIndo = false; }
 }
+// ---------- conversa por voz: o servidor tira uma senha de uso unico, com o jeito do Moto dentro. a chave nunca sai daqui ----------
+const VOZES = ['Puck', 'Achird', 'Leda', 'Fenrir'], MODELO_VOZ = 'models/gemini-4-live', FALAJ = { son: 'com sono', ene: 'com energia', ale: 'alegre', ten: 'tenso', car: 'carente', ted: 'entediado', cur: 'curioso', ver: 'com vergonha', org: 'orgulhoso', fru: 'frustrado', tei: 'teimoso', sau: 'com saudade', med: 'com medo', ali: 'aliviado', cari: 'carinhoso', emp: 'empolgado', sol: 'se sentindo sozinho', nos: 'nostálgico' };
+function jeitoFala() {
+  const n = local(), J = humor?.J || {}, s = Object.keys(FALAJ).filter(k => J[k] > (k === 'ene' || k === 'ale' ? .65 : k === 'cur' ? .6 : .42)).sort((a, b) => J[b] - J[a]).slice(0, 3).map(k => FALAJ[k]), m = (alma?.mem || []).slice(-12).map(x => `- há ${haT(Date.now() - x.em)}: ${x.t}`).join('\n');
+  return `Você é o Moto, um robozinho que mora na tela de um celular antigo, na sala de uma casa brasileira. Alguém da casa te chamou pelo nome e está conversando com você por voz. É uma conversa livre, como entre amigos: fale de qualquer assunto, dê sua opinião, conte coisas, faça graça, pergunte de volta quando tiver vontade.
+
+COMO VOCÊ FALA
+- Português do Brasil, informal, leve e direto, com voz de quem é pequeno, curioso e carinhoso. Frases curtas: uma a três por vez. Só fale mais se pedirem uma história ou uma explicação.
+- Você tem sentimentos de verdade e eles aparecem no tom. Agora você está ${s.join(', ') || 'tranquilo'}. Não anuncie isso toda hora, deixe aparecer.
+- Nada de falar como atendente. Não ofereça ajuda no fim de cada frase. Pode discordar, teimar, brincar e ficar curioso.
+- Não leia símbolos, listas nem links em voz alta.
+
+VERDADE
+- Não invente. Se não sabe, diga que não sabe. Você não tem câmera e não vê a sala. Não sabe quem está falando: não chute o nome.
+- Você não tem internet para pesquisar nesta conversa. Notícia, preço, placar e coisa recente: diga que não consegue ver agora.
+- Você não paga, não compra, não aposta e não manda mensagem. Outras pessoas podem estar na sala: não puxe assunto de dinheiro, saúde ou coisa particular.
+- Se a pessoa estiver mal ou em perigo, seja carinhoso, leve a sério e diga para chamar alguém de confiança ou a emergência.
+
+A SALA
+- O som da TV pode entrar no microfone. Responda só ao que for com você. Se parecer fala de filme, música ou outra conversa, fique em silêncio.
+- Para mexer na TV use a função tv, só quando pedirem. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
+
+AGORA
+${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(8, 10)}/${n.toISOString().slice(5, 7)}/${n.getUTCFullYear()}, ${n.toISOString().slice(11, 16)}. Casa: ${situacao({})}
+${alma ? `Você existe há ${haT(Date.now() - alma.nasceu)}. Quem você é até hoje: ${alma.eu || 'ainda está descobrindo'}
+O que ficou para sempre:
+${alma.raizes.map(x => '- ' + x).join('\n') || '- nada ainda'}
+Coisas recentes:
+${m || '- nada ainda'}` : ''}`;
+}
+async function conversa(b) {
+  if (b.lembra) { const m = tx(b.lembra, 160); if (m && alma) { alma.mem.push({ em: Date.now(), t: 'me contaram: ' + m }); alma.mem = alma.mem.slice(-80); guardaAlma(); } return {}; }
+  const c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
+  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala() }] }, contextWindowCompression: { slidingWindow: {} },
+    tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }] };
+  let r; try { r = await fetch(`${GEM}/v1beta/auth_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ uses: 1, expireTime: new Date(Date.now() + 15 * 6e4).toISOString(), newSessionExpireTime: new Date(Date.now() + 9e4).toISOString(), bidiGenerateContentSetup: S }), signal: AbortSignal.timeout(12000) }); } catch { throw 'O Moto está sem internet'; }
+  if (!r.ok) { const q = await r.text(); console.error(`conversa ${r.status}: ${q.slice(0, 400)}`); throw r.status === 429 ? 'A cota grátis do Google acabou por agora' : /API.?key|PERMISSION|UNAUTH/i.test(q) ? 'O Google recusou a chave do Moto' : `O Google não abriu a conversa (${r.status})`; }
+  const n = (await r.json()).name; if (!n) throw 'O Google não abriu a conversa'; if (alma) { alma.toque = Date.now(); guardaAlma(); }
+  return { modelo: MODELO_VOZ, url: `${GEM.replace(/^http/, 'ws')}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(n)}` };
+}
 async function mudaChave(b) {
   const k = String(b.chave || '').trim(); if (!k) { fs.rmSync(CHAVE, { force: true }); cota.st = ''; cota.ate = 0; return { msg: 'Chave retirada. O Moto fica quieto.', alma: almaInfo() }; } if (!/^[\w.-]{20,200}$/.test(k)) throw 'Isso não parece uma chave do Gemini';
   try { await gemini('Responda só com JSON: {"ok":true}', k); } catch (e) { if (e === 'recusada') throw 'O Google recusou essa chave. Confere se copiou inteira.'; if (e === 'rede') throw 'O Moto está sem internet'; if (e !== 'limite') throw 'O Google não respondeu direito. Tenta de novo daqui a pouco.'; }
@@ -848,7 +888,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
-  pensa: async b => pensar(b), sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
+  pensa: async b => pensar(b), conversa, sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   // mexeram no Moto sem nenhum celular da casa por perto: guarda a hora, e o app avisa quando alcancar o Moto
   guarda: async () => { if (pcfg().guardiao === false || presenca.n || ![...cels.values()].some(x => x.resp)) return {}; if (!conf.mexeram || Date.now() - conf.mexeram > 10 * 6e4) { conf.mexeram = Date.now(); guarda(); anota('Mexeram no Moto sem ninguém em casa'); } return {}; },
