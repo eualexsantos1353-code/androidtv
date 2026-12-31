@@ -164,7 +164,8 @@ if (document.body.id === 'painel') { // no Moto
     if (q === 'baixando') return diz('Baixando o dicionário do ouvido, só desta vez'); if (q === 'pronto') return diz('O Moto está ouvindo'); if (q === 'naopode') return diz('Sem a permissão, o Moto não ouve'); if (q === 'semdic') return diz('Não consegui baixar o dicionário. Tento de novo depois'); if (q === 'erro') return diz('O microfone não respondeu'); if (q === 'pode') return; if (papo) return;
     if (!pronto() || d.cfg.ouvir !== true || aberto || window.MotoVivo?.falando() || (Date.now() - ouveEm < 1200 && q !== 'grito')) return; if (q !== 'grito') ouveEm = Date.now(); vivo1();
     if (tocando) { if (q === 'chama' || q === 'pausa') HD.soneca?.(); return; }
-    if ((q === 'chama' || q === 'papo' || q === 'horas') && d.cfg.papo === true && HD.conversa) { conversa(); return; } if (q === 'papo') return;
+    if ((q === 'chama' || q === 'papo' || q === 'horas') && d.cfg.papo === true && HD.conversa) { conversa(); return; } if (d.cfg.papo === undefined && (q === 'papo' || q === 'chama')) { diz('Para conversar, estou atualizando o servidor. Me chama de novo em 1 minuto'); if (Date.now() - melEm > 6e4) { melEm = Date.now(); pede('POST', 'acao', { a: 'melhorar' }); } }
+    if (q === 'papo') { if (d.cfg.papo === false) diz('A conversa está desligada nos ajustes do Moto'); return; }
     const t = d.tv.acesa && d.tv.toca;
     if (q === 'pausa' && t && t.toca || q === 'continua' && t && !t.toca) { diz(q === 'pausa' ? 'Pausando' : 'Continuando'); aperta('pp'); }
     else if (q === 'liga' && !d.tv.acesa) { diz('Chamando a TV'); manda({ a: 'energia', liga: true }); }
@@ -234,7 +235,7 @@ if (document.body.id === 'painel') { // no Moto
     if (r.c === 200 && j) { if (d?._al > Date.now()) j.al = d.al; d = { ...j, _loc: Date.now(), _al: d?._al }; if (d.fimjogo && d.fimjogo.id === fimVisto) d.fimjogo = null; levaVida(j); falhou = 0; if (j.sair > j.agora - 30000 && Date.now() - comecou > 30000) { HD.painel(false); return; } if (!(d._al > Date.now())) guardaAl(j.al); for (const l of j.lances || []) if (l.id > ultL) { ultL = l.id; if (!/^(penalti|perdeu|trave|perigo|var|var_fim)$/.test(l.tipo)) fila.push(l); } }
     else if (r.c === 401) { HD.painel(false); return; } else if (++falhou === 3 && d) d = { ...d, tv: { acesa: false }, ponte: undefined, fora: true };
     msg.textContent = !d ? (falhou > 2 ? 'O servidor do Moto não respondeu. Abre o Termux uma vez.' : '') : pronto() ? '' : 'Falta atualizar o servidor do Moto. Usa o HomeDesk no seu celular.';
-    ajeitaOuvido(); if (d?.depura) HD.depura?.(); if (d?.versao && Date.now() - melEm > 36e5 && +d.versao.split('.')[0] * 1000 + +d.versao.split('.')[1] < 2008) { melEm = Date.now(); diz('Atualizando o servidor'); pede('POST', 'acao', { a: 'melhorar' }); } renova(); if (d && pronto()) vigiaSono(); try { pinta(); solta(); } catch (e) { console.error(e); } clearTimeout(prox); prox = setTimeout(busca, d?.mira ? 700 : 4000);
+    ajeitaOuvido(); if (d?.depura) HD.depura?.(); if (d?.versao && Date.now() - melEm > 36e5 && +d.versao.split('.')[0] * 1000 + +d.versao.split('.')[1] < 2011) { melEm = Date.now(); diz('Atualizando o servidor'); pede('POST', 'acao', { a: 'melhorar' }); } renova(); if (d && pronto()) vigiaSono(); try { pinta(); solta(); } catch (e) { console.error(e); } clearTimeout(prox); prox = setTimeout(busca, d?.mira ? 700 : 4000);
   }
   // o app do Moto se atualiza sozinho: de madrugada, com tudo parado, ou quando ele pede pelo celular
   let melEm = 0, renEm = 0, renPed = 0; function renova() {
