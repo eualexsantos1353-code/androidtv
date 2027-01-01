@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.13.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.14.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -845,9 +845,9 @@ async function pensar(b) {
 }
 // ---------- conversa por voz: o servidor tira uma senha de uso unico, com o jeito do Moto dentro. a chave nunca sai daqui ----------
 const VOZES = ['Puck', 'Achird', 'Leda', 'Fenrir'], MODELO_VOZ = 'models/gemini-4-live', FALAJ = { son: 'com sono', ene: 'com energia', ale: 'alegre', ten: 'tenso', car: 'carente', ted: 'entediado', cur: 'curioso', ver: 'com vergonha', org: 'orgulhoso', fru: 'frustrado', tei: 'teimoso', sau: 'com saudade', med: 'com medo', ali: 'aliviado', cari: 'carinhoso', emp: 'empolgado', sol: 'se sentindo sozinho', nos: 'nostálgico' };
-function jeitoFala(busca) {
+function jeitoFala(busca, cel) {
   const n = local(), J = humor?.J || {}, s = Object.keys(FALAJ).filter(k => J[k] > (k === 'ene' || k === 'ale' ? .65 : k === 'cur' ? .6 : .42)).sort((a, b) => J[b] - J[a]).slice(0, 3).map(k => FALAJ[k]), m = (alma?.mem || []).slice(-12).map(x => `- há ${haT(Date.now() - x.em)}: ${x.t}`).join('\n');
-  return `Você é o Moto, um robozinho que mora na tela de um celular antigo, na sala de uma casa brasileira. Alguém da casa te chamou pelo nome e está conversando com você por voz. É uma conversa livre, como entre amigos: fale de qualquer assunto, dê sua opinião, conte coisas, faça graça, pergunte de volta quando tiver vontade.
+  return `Você é o Moto, um robozinho que mora na tela de um celular antigo, na sala de uma casa brasileira. ${cel ? 'Agora estão falando com você pelo celular do dono da casa, que apertou o microfone do aplicativo. Ele pode estar na rua: não diga que está vendo ou ouvindo a sala.' : 'Alguém da casa te chamou pelo nome e está conversando com você por voz.'} É uma conversa livre, como entre amigos: fale de qualquer assunto, dê sua opinião, conte coisas, faça graça, pergunte de volta quando tiver vontade.
 
 COMO VOCÊ FALA
 - Português do Brasil, informal, leve e direto, com voz de quem é pequeno, curioso e carinhoso. Frases curtas: uma a três por vez. Só fale mais se pedirem uma história ou uma explicação.
@@ -875,8 +875,8 @@ ${m || '- nada ainda'}` : ''}`;
 }
 async function conversa(b) {
   if (b.lembra) { const m = tx(b.lembra, 160); if (m && alma) { alma.mem.push({ em: Date.now(), t: 'me contaram: ' + m }); alma.mem = alma.mem.slice(-80); guardaAlma(); } return {}; }
-  const busca = b.simples !== true, c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
-  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca) }] }, contextWindowCompression: { slidingWindow: {} }, outputAudioTranscription: {},
+  const busca = b.simples !== true, c = pcfg(), k = chaveG(); if (!b.cel && (!c.ouvir || !c.papo)) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
+  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca, b.cel === true) }] }, contextWindowCompression: { slidingWindow: {} }, outputAudioTranscription: {}, ...(b.cel === true && { inputAudioTranscription: {} }),
     tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'alarme', description: 'Marca um alarme que toca uma vez, na próxima vez que der essa hora. Só quando pedirem, e confirme a hora em voz alta', parameters: { type: 'OBJECT', required: ['hora'], properties: { hora: T('STRING', 'no formato 24 horas HH:MM') } } }, { name: 'lumen', description: 'O Lumen é o aplicativo de filmes e séries da TV. ver: o que a pessoa tem para assistir hoje (episódio novo, o que ficou no meio). abrir: toca na TV um título dessa lista, de onde parou. Só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ver', 'abrir'] }), nome: T('STRING', 'para abrir: o nome do filme ou da série, igual ao da lista') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }, ...(busca ? [{ googleSearch: {} }] : [])] };
   let r; try { r = await fetch(`${GEM}/v1beta/auth_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ uses: 1, expireTime: new Date(Date.now() + 15 * 6e4).toISOString(), newSessionExpireTime: new Date(Date.now() + 9e4).toISOString(), bidiGenerateContentSetup: S }), signal: AbortSignal.timeout(12000) }); } catch { throw 'O Moto está sem internet'; }
   if (!r.ok && r.status === 400 && busca) return conversa({ ...b, simples: true }); // se o plano nao deixar pesquisar, conversa sem pesquisa
