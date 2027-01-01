@@ -159,6 +159,7 @@ if (document.body.id === 'painel') { // no Moto
     try { window.MotoVivo?.percebe?.(q, a, b, !!d.cfg.vira); } catch (e) { console.error(e); }
   }; let guardaEm = 0;
   // ---------- o ouvido: so quando ligam nos ajustes. ele reconhece poucas palavras, aqui dentro mesmo ----------
+  let ligouEm = 0; // com a TV ja ligada, "liga" e quase sempre "desliga" com o comeco engolido pelo som dela
   let ouveQ = null, ouveEm = 0; const ajeitaOuvido = () => { const v = d?.cfg?.ouvir === true; if (v !== ouveQ && HD.ouvido) { ouveQ = v; HD.ouvido(v); } };
   window.HDouve = (q, n) => {
     if (q === 'baixando') return diz('Baixando o dicionário do ouvido, só desta vez'); if (q === 'pronto') return diz('O Moto está ouvindo'); if (q === 'naopode') return diz('Sem a permissão, o Moto não ouve'); if (q === 'semdic') return diz('Não consegui baixar o dicionário. Tento de novo depois'); if (q === 'erro') return diz('O microfone não respondeu'); if (q === 'pode') return; if (papo) return;
@@ -168,8 +169,8 @@ if (document.body.id === 'painel') { // no Moto
     if (q === 'papo') { if (d.cfg.papo === false) diz('A conversa está desligada nos ajustes do Moto'); return; }
     const t = d.tv.acesa && d.tv.toca;
     if (q === 'pausa' && t && t.toca || q === 'continua' && t && !t.toca) { diz(q === 'pausa' ? 'Pausando' : 'Continuando'); aperta('pp'); }
-    else if (q === 'liga' && !d.tv.acesa) { diz('Chamando a TV'); manda({ a: 'energia', liga: true }); }
-    else if (q === 'desliga' && d.tv.acesa) { diz('Desligando a TV'); manda({ a: 'energia', liga: false }); }
+    else if (q === 'liga' && !d.tv.acesa) { ligouEm = Date.now(); diz('Chamando a TV'); manda({ a: 'energia', liga: true }); }
+    else if ((q === 'desliga' || q === 'liga' && Date.now() - ligouEm > 60000) && d.tv.acesa) { diz('Desligando a TV'); manda({ a: 'energia', liga: false }); }
     else if (q === 'noite') { diz('Boa noite!'); manda({ a: 'boanoite' }); }
     else if (q === 'apresenta') { window.MotoVivo?.apresenta(); return; }
     else if (q === 'piada') { window.MotoVivo?.piada?.(); return; }
@@ -190,24 +191,25 @@ if (document.body.id === 'painel') { // no Moto
   async function ordem(p, f) {
     const g = f.args || {}; let r = 'feito'; try {
       if (f.name === 'encerrar') p.tchau = true;
+      else if (f.name === 'alarme') { const h = String(g.hora || '').padStart(5, '0'); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h)) r = 'hora inválida'; else { const x = await pede('POST', 'acao', { a: 'alarme', op: 'salva', fuso: new Date().getTimezoneOffset(), al: { h, dias: [], son: 10, som: 'amanhecer', tv: false } }); r = x.c === 200 ? 'alarme marcado para as ' + h : 'não consegui marcar'; } }
       else if (f.name === 'lembrar') await pede('POST', 'acao', { a: 'conversa', lembra: String(g.texto || '').slice(0, 160) });
       else if (f.name === 'tv') { const t = d.tv.acesa && d.tv.toca, q = g.acao, m = { ligar: !d.tv.acesa && { a: 'energia', liga: true }, desligar: d.tv.acesa && { a: 'energia', liga: false }, pausar: t && t.toca && { a: 'tecla', t: 'toca' }, continuar: t && !t.toca && { a: 'tecla', t: 'toca' }, aumentar: d.tv.acesa && { a: 'tecla', t: 'mais' }, abaixar: d.tv.acesa && { a: 'tecla', t: 'menos' } }[q]; if (!m) r = 'não precisou, a TV já está assim ou não dá agora'; else for (let i = 0; i < (/aumentar|abaixar/.test(q) ? 3 : 1); i++) { const x = await pede('POST', 'acao', m); if (x.c !== 200) { r = 'a TV não respondeu'; break; } } }
       else r = 'não sei fazer isso';
     } catch { r = 'não deu certo'; } if (papo === p && p.ws.readyState === 1) p.ws.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: f.id, name: f.name, response: { resultado: r } }] } }));
   }
-  async function conversa() {
+  async function conversa(simples) {
     if (papo) return; const p = papo = { fila: [], sons: new Set(), em: Date.now(), viva: Date.now(), nEco: 0 }; vivo1(); diga('Te ouvindo'); try { window.MotoVivo?.papo?.('ouve'); } catch (e) { console.error(e); } HD.conversa(true);
     try { somP ??= new AudioContext(); somP.resume(); p.med = somP.createAnalyser(); p.med.fftSize = 512; const g = somP.createGain(); g.gain.value = 1.5; p.med.connect(g); g.connect(somP.destination); } catch { return fimPapo('O som do Moto não abriu'); } const boca = new Uint8Array(512);
     p.rel = setInterval(() => {
       const n = Date.now(); if (p.fala) { p.med.getByteTimeDomainData(boca); let q = 0; for (const x of boca) q += (x - 128) ** 2; window.MotoVivo?.papo?.('boca', Math.min(1.1, Math.sqrt(q / 512) / 128 * 4.6)); p.viva = n; if (!p.sons.size && somP.currentTime > (p.ate || 0) + .12) { p.fala = false; window.MotoVivo?.papo?.('ouve'); if (p.tchau) return fimPapo(); } }
       if (tocando || aberto) return fimPapo(); if (n - p.viva > (p.falou ? 25000 : 14000) || n - p.em > 600000) { if (p.tchau || p.pronto) fimPapo(); else fimPapo('A conversa não abriu. Tenta de novo'); }
     }, 40);
-    const r = await pede('POST', 'acao', { a: 'conversa', casa: '' }); if (papo !== p) return; let j = {}; try { j = JSON.parse(r.t); } catch {} if (r.c !== 200) return fimPapo(j.erro || 'O Moto não conseguiu conversar agora');
+    const r = await pede('POST', 'acao', { a: 'conversa', casa: '', simples: simples === true }); if (papo !== p) return; let j = {}; try { j = JSON.parse(r.t); } catch {} if (r.c !== 200) return fimPapo(j.erro || 'O Moto não conseguiu conversar agora');
     const w = p.ws = new WebSocket(j.url); w.binaryType = 'arraybuffer'; w.onopen = () => w.send(JSON.stringify({ setup: { model: j.modelo } }));
     w.onmessage = e => { if (papo !== p) return; let m; try { m = JSON.parse(typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)); } catch { return; }
       if (m.setupComplete) { p.pronto = true; p.viva = Date.now(); for (const x of p.fila) manda16(p, x); p.fila = []; } const c = m.serverContent; if (c?.interrupted) { p.sons.forEach(x => { try { x.stop(); } catch {} }); p.sons.clear(); p.ate = 0; }
       for (const x of c?.modelTurn?.parts || []) if (x.inlineData?.data && !x.thought) { p.falou = true; toca24(p, x.inlineData.data); } for (const f of m.toolCall?.functionCalls || []) ordem(p, f); if (c?.turnComplete && p.tchau && !p.fala) fimPapo(); };
-    w.onclose = e => { if (papo !== p) return; const q = e.reason || ''; console.warn('conversa', e.code, q); fimPapo(p.falou && e.code === 1000 ? '' : /quota|exhaust|limit|rate/i.test(q) ? 'A cota grátis do Google acabou por agora' : e.code === 1006 ? 'A internet caiu no meio da conversa' : 'O Google encerrou a conversa' + (q ? ': ' + q.slice(0, 90) : '')); };
+    w.onclose = e => { if (papo !== p) return; const q = e.reason || ''; console.warn('conversa', e.code, q); if (!p.pronto && simples !== true && e.code !== 1006 && !/quota|exhaust|limit|rate/i.test(q)) { fimPapo(''); setTimeout(() => conversa(true), 300); return; } fimPapo(p.falou && e.code === 1000 ? '' : /quota|exhaust|limit|rate/i.test(q) ? 'A cota grátis do Google acabou por agora' : e.code === 1006 ? 'A internet caiu no meio da conversa' : 'O Google encerrou a conversa' + (q ? ': ' + q.slice(0, 90) : '')); };
   }
   // dormiram com a TV ligada: sala escura e ninguem mexe em nada ha muito tempo. avisa por 5 minutos, abaixa o som e desliga
   function vigiaSono() {

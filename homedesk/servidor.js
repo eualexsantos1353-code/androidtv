@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.11.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.12.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -800,7 +800,7 @@ async function pensar(b) {
 }
 // ---------- conversa por voz: o servidor tira uma senha de uso unico, com o jeito do Moto dentro. a chave nunca sai daqui ----------
 const VOZES = ['Puck', 'Achird', 'Leda', 'Fenrir'], MODELO_VOZ = 'models/gemini-4-live', FALAJ = { son: 'com sono', ene: 'com energia', ale: 'alegre', ten: 'tenso', car: 'carente', ted: 'entediado', cur: 'curioso', ver: 'com vergonha', org: 'orgulhoso', fru: 'frustrado', tei: 'teimoso', sau: 'com saudade', med: 'com medo', ali: 'aliviado', cari: 'carinhoso', emp: 'empolgado', sol: 'se sentindo sozinho', nos: 'nostálgico' };
-function jeitoFala() {
+function jeitoFala(busca) {
   const n = local(), J = humor?.J || {}, s = Object.keys(FALAJ).filter(k => J[k] > (k === 'ene' || k === 'ale' ? .65 : k === 'cur' ? .6 : .42)).sort((a, b) => J[b] - J[a]).slice(0, 3).map(k => FALAJ[k]), m = (alma?.mem || []).slice(-12).map(x => `- há ${haT(Date.now() - x.em)}: ${x.t}`).join('\n');
   return `Você é o Moto, um robozinho que mora na tela de um celular antigo, na sala de uma casa brasileira. Alguém da casa te chamou pelo nome e está conversando com você por voz. É uma conversa livre, como entre amigos: fale de qualquer assunto, dê sua opinião, conte coisas, faça graça, pergunte de volta quando tiver vontade.
 
@@ -812,13 +812,13 @@ COMO VOCÊ FALA
 
 VERDADE
 - Não invente. Se não sabe, diga que não sabe. Você não tem câmera e não vê a sala. Não sabe quem está falando: não chute o nome.
-- Você não tem internet para pesquisar nesta conversa. Notícia, preço, placar e coisa recente: diga que não consegue ver agora.
+- ${busca ? 'Você pode pesquisar no Google. Para notícia, preço, placar, previsão e coisa recente, pesquise antes de responder e diga só o que achou. Nunca pesquise nem diga em voz alta coisa particular de alguém da casa.' : 'Você não tem internet para pesquisar nesta conversa. Notícia, preço, placar e coisa recente: diga que não consegue ver agora.'}
 - Você não paga, não compra, não aposta e não manda mensagem. Outras pessoas podem estar na sala: não puxe assunto de dinheiro, saúde ou coisa particular.
 - Se a pessoa estiver mal ou em perigo, seja carinhoso, leve a sério e diga para chamar alguém de confiança ou a emergência.
 
 A SALA
 - O som da TV pode entrar no microfone. Responda só ao que for com você. Se parecer fala de filme, música ou outra conversa, fique em silêncio.
-- Para mexer na TV use a função tv, só quando pedirem. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
+- Para mexer na TV use a função tv, só quando pedirem. Para acordar ou avisar numa hora, use alarme. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
 
 AGORA
 ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(8, 10)}/${n.toISOString().slice(5, 7)}/${n.getUTCFullYear()}, ${n.toISOString().slice(11, 16)}. Casa: ${situacao({})}
@@ -830,10 +830,11 @@ ${m || '- nada ainda'}` : ''}`;
 }
 async function conversa(b) {
   if (b.lembra) { const m = tx(b.lembra, 160); if (m && alma) { alma.mem.push({ em: Date.now(), t: 'me contaram: ' + m }); alma.mem = alma.mem.slice(-80); guardaAlma(); } return {}; }
-  const c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
-  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala() }] }, contextWindowCompression: { slidingWindow: {} },
-    tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }] };
+  const busca = b.simples !== true, c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
+  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca) }] }, contextWindowCompression: { slidingWindow: {} },
+    tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'alarme', description: 'Marca um alarme que toca uma vez, na próxima vez que der essa hora. Só quando pedirem, e confirme a hora em voz alta', parameters: { type: 'OBJECT', required: ['hora'], properties: { hora: T('STRING', 'no formato 24 horas HH:MM') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }, ...(busca ? [{ googleSearch: {} }] : [])] };
   let r; try { r = await fetch(`${GEM}/v1beta/auth_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ uses: 1, expireTime: new Date(Date.now() + 15 * 6e4).toISOString(), newSessionExpireTime: new Date(Date.now() + 9e4).toISOString(), bidiGenerateContentSetup: S }), signal: AbortSignal.timeout(12000) }); } catch { throw 'O Moto está sem internet'; }
+  if (!r.ok && r.status === 400 && busca) return conversa({ ...b, simples: true }); // se o plano nao deixar pesquisar, conversa sem pesquisa
   if (!r.ok) { const q = await r.text(); console.error(`conversa ${r.status}: ${q.slice(0, 400)}`); throw r.status === 429 ? 'A cota grátis do Google acabou por agora' : /API.?key|PERMISSION|UNAUTH/i.test(q) ? 'O Google recusou a chave do Moto' : `O Google não abriu a conversa (${r.status})`; }
   const n = (await r.json()).name; if (!n) throw 'O Google não abriu a conversa'; if (alma) { alma.toque = Date.now(); guardaAlma(); }
   return { modelo: MODELO_VOZ, url: `${GEM.replace(/^http/, 'ws')}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(n)}` };
