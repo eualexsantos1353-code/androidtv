@@ -1,6 +1,11 @@
 {
- "version": "131",
+ "version": "132",
  "items": [
+  {
+   "icon": "lib_new",
+   "title": "O Moto sabe o que você vê",
+   "text": "Pergunte a ele o que assistir hoje e diga: põe ele. Abre aqui, de onde parou."
+  },
   {
    "icon": "lib_new",
    "title": "Baixar no Moto",
@@ -25,11 +30,6 @@
    "icon": "lib_new",
    "title": "Aviso de episódio novo",
    "text": "Ao abrir o Lumen, ele conta o que saiu do que você acompanha."
-  },
-  {
-   "icon": "p_cc",
-   "title": "Duas legendas",
-   "text": "Nas legendas, em Estilo/Atraso: a segunda aparece no topo da tela."
   }
  ],
  "support": {

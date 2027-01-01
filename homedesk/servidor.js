@@ -4,7 +4,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), os = require('os'), net = require('net'), path = require('path'), crypto = require('crypto'), dgram = require('dgram');
 const { execFile, spawn } = require('child_process'), zlib = require('zlib');
-const VERSAO = '2.12.0', PORTA = +(process.env.HD_PORTA || 8899);
+const VERSAO = '2.13.0', PORTA = +(process.env.HD_PORTA || 8899);
 const CASA = os.homedir(), DIR = path.join(CASA, '.homedesk'), PONTE = path.join(CASA, '.ponte-lumen'), AQUI = __dirname;
 const REPO = 'eualexsantos1353-code/androidtv', APP = 'app.stremioorigin.tv', GH = process.env.HD_GH || 'https://api.github.com';
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.mkdirSync(PONTE, { recursive: true, mode: 0o700 });
@@ -71,6 +71,33 @@ function leLumen(n, bruto, lig) {
   if (!a || n.app?.id !== APP || !(lig - j.em < 45000 && lig >= j.em - 2000)) return; const x = a.prox, dur = +a.dur || 0;
   n.toca = { id: APP, app: 'Lumen', toca: +a.estado !== 2, titulo: txt(a.nome), sub: [a.tipo === 'movie' ? 'Filme' : se(+a.t, +a.e), txt(a.ep, 100)].filter(Boolean).join(' · '), pos: Math.round(Math.min(dur || 1e9, (+a.pos || 0) + (+a.estado === 1 ? lig - j.em : 0))), dur, em: Date.now(), arte: arte(a.arte), prox: x ? { se: txt(x.se, 40), ep: txt(x.ep, 120) } : null };
 }
+// O que tem para ver no Lumen (estante.json, src/core/agora.c): o Moto so le, e so fala disso quando perguntam.
+const IDL = /^[\w.:-]{1,90}$/;
+function leEstante(bruto) {
+  let j; try { j = JSON.parse(bruto); } catch { return; } if (!Array.isArray(j?.vendo)) return;
+  const um = x => x && IDL.test(x.id) && String(x.id).length < 64 && IDL.test(x.vid) && /^(movie|series)$/.test(x.tipo) && { id: x.id, vid: x.vid, tipo: x.tipo, nome: txt(x.nome, 120), t: +x.t || 0, e: Number.isFinite(+x.e) ? +x.e : -1 };
+  const e = { vendo: j.vendo.slice(0, 15).map(x => { const u = um(x); return u && { ...u, novos: +x.novos || 0, feito: +x.feito || 0, resta: +x.resta || 0 }; }).filter(Boolean), vem: (Array.isArray(j.vem) ? j.vem : []).slice(0, 8).map(x => { const u = um(x); return u && { ...u, sai: (+x.sai || 0) * 1000 }; }).filter(Boolean) };
+  if (JSON.stringify(e) !== JSON.stringify(conf.estante || null)) { conf.estante = e; guarda(); }
+}
+const semAc = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function achaLumen(q) { // pelo nome, do jeito que falaram
+  const n = semAc(q), l = conf.estante?.vendo || []; if (!n) return null; const pal = n.split(' ').filter(w => w.length > 2);
+  const nota = x => { const m = semAc(x.nome); return m === n ? 100 : m.startsWith(n) || n.startsWith(m) ? 70 : ` ${m} `.includes(` ${n} `) || ` ${n} `.includes(` ${m} `) ? 60 : pal.length && pal.every(w => ` ${m} `.includes(` ${w} `)) ? 50 : 0; };
+  const o = l.map(x => [nota(x), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0]); return !o.length ? null : o[1]?.[0] === o[0][0] ? { varios: o.filter(x => x[0] === o[0][0]).map(x => x[1].nome) } : o[0][1];
+}
+async function doLumen(b) {
+  const e = conf.estante; if (!e) throw 'o Lumen da TV ainda não me contou o que tem. Ele precisa da atualização nova e ser aberto uma vez';
+  if (b.op !== 'abre') {
+    const diz1 = x => [x.nome, x.tipo === 'movie' ? 'filme' : x.t > 0 && x.e >= 0 ? `temporada ${x.t} episódio ${x.e}` : x.e > 0 ? `episódio ${x.e}` : 'série', x.novos ? `${x.novos} episódio${x.novos > 1 ? 's' : ''} novo${x.novos > 1 ? 's' : ''}` : '', x.feito > 0 ? x.resta > 0 ? `faltam ${x.resta} minutos` : 'já começou' : ''].filter(Boolean).join(', ');
+    const hoje = diaCasa(Date.now()), vem = e.vem.filter(x => x.sai > Date.now() && diaCasa(x.sai) === hoje);
+    return { novos: e.vendo.filter(x => x.novos).slice(0, 5).map(diz1), no_meio: e.vendo.filter(x => !x.novos && x.feito > 0).slice(0, 5).map(diz1), sai_ainda_hoje: vem.map(x => `${diz1(x)}, às ${local(x.sai).toISOString().slice(11, 16)}`) };
+  }
+  const x = achaLumen(b.nome); if (!x) throw 'esse não está entre os que ele está vendo no Lumen'; if (x.varios) return { msg: 'tem mais de um, pergunte qual', quais: x.varios };
+  let t = await leTv(true); if (t.estado !== 'ok' || !t.acesa) { await DA_TV.energia({ liga: true }); await espera(2500); }
+  const r = await adb(['shell', `am start -n ${APP}/.CardActivity -d 'stremioorigin://play/${x.tipo}/${x.id}/${x.vid}'`], 15000); tvEm = 0;
+  if (!r.ok || /Error|Exception/.test(r.so + r.se)) throw 'a TV não abriu o Lumen'; anota(`Moto abriu ${x.nome}`); return { msg: `abrindo ${x.nome} no Lumen${x.feito > 0 ? ', de onde parou' : ''}` };
+}
+const diaCasa = t => local(t).toISOString().slice(0, 10);
 async function pegaArte(h) { // baixa a capa uma vez e guarda no Moto
   const u = artes.get(h); if (!u) throw 'Sem capa'; const d = path.join(DIR, 'capas'), f = path.join(d, h); let b; try { b = fs.readFileSync(f); } catch {}
   if (!b) { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }); if (!r.ok || !r.url.startsWith('https://')) throw 'Sem capa'; b = Buffer.from(await r.arrayBuffer()); if (b.length > 5e6 || !tipoDe(b)) throw 'Sem capa'; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(f, b); const l = fs.readdirSync(d).map(x => [x, fs.statSync(path.join(d, x)).mtimeMs]).sort((p, q) => q[1] - p[1]); for (const [x] of l.slice(40)) fs.rmSync(path.join(d, x), { force: true }); }
@@ -84,13 +111,13 @@ function leTv(novo) {
   return tvIndo ||= (async () => {
     const estado = await tvConecta(), n = { estado, ip: tvIp() };
     if (estado === 'ok') {
-      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`].join(`; echo ${SEP}; `)], 9000);
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`, `cat /sdcard/Android/data/${APP}/files/estante.json 2>/dev/null`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
       n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null; if (n.app && /^com\.tcl\b/.test(n.app.id) && !/setting|launcher|store|update|guard|dream|saver|cast|mirror|media|manual|brows|keyboard|remote/i.test(n.app.id)) n.app.nome = 'PS4'; // a entrada HDMI da TV dele e o PS4
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
       n.lumen = ((p[3] || '').match(/versionName=([\w.]+)/) || [])[1] || '';
       let ses = '', pk = '', cur = null, marca = ''; for (const l of (p[4] || '').split('\n')) { let m; if ((m = l.match(/media3\.session\.id\.([\w-]*)/)) && !/package=/.test(l)) { marca = m[1]; continue; } if ((m = l.match(/package=([\w.]+)/))) { pk = m[1]; cur = null; ses = marca; marca = ''; } else if ((m = l.match(/PlaybackState \{state=(?:\w+\()?(\d)/))) { const lig = parseFloat(p[6]) * 1000 || 0, ps = +(l.match(/[ {]position=(\d+)/) || [])[1], up = +(l.match(/updated=(\d+)/) || [])[1], ve = +(l.match(/speed=([\d.]+)/) || [])[1] || 1, vale = ps > 0 && ps < 864e5; cur = +m[1] === 3 || +m[1] === 2 ? { id: pk, app: nome(pk), toca: +m[1] === 3, ...(vale && { pos: Math.round(ps + (+m[1] === 3 && up && lig > up && lig - up < 864e5 ? (lig - up) * ve : 0)), em: Date.now() }) } : null; } else if (cur && !n.toca && (m = l.match(/description=(.*)$/))) { const t = m[1].split(', ').filter(x => x && x !== 'null'); if (t[0]) n.toca = { ...cur, titulo: t[0].slice(0, 120), sub: (t[1] || '').slice(0, 120), ...(/^app\.lumen\.tube/.test(pk) && { tipo: /video/.test(ses) ? 'video' : ses ? (/, null\s*$/.test(m[1]) ? 'audio' : 'musica') : '' }) }; } }
-      lePedidos(p[8]).catch(() => {}); leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0);
+      lePedidos(p[8]).catch(() => {}); leLumen(n, p[7], parseFloat(p[6]) * 1000 || 0); leEstante(p[9]);
       const macs = [...(p[5] || '').matchAll(/link\/ether ([0-9a-f:]{17})/g)].map(m => m[1]).filter(m => m !== '02:00:00:00:00:00');
       if (macs.length && macs.join() !== conf.macs.join()) { conf.macs = macs; guarda(); }
       if (n.toca && !n.toca.toca && n.toca.id !== n.app?.id) n.toca = null; // pausado noutro app nao interessa
@@ -818,7 +845,7 @@ VERDADE
 
 A SALA
 - O som da TV pode entrar no microfone. Responda só ao que for com você. Se parecer fala de filme, música ou outra conversa, fique em silêncio.
-- Para mexer na TV use a função tv, só quando pedirem. Para acordar ou avisar numa hora, use alarme. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
+- Para mexer na TV use a função tv, só quando pedirem. Para acordar ou avisar numa hora, use alarme. Se perguntarem o que ver hoje, use lumen com ver e sugira no máximo dois, falando como amigo. Se pedirem para pôr um deles ("põe ele", "abre esse"), use lumen com abrir. Não fale da lista sem perguntarem, e não conte a história do episódio. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
 
 AGORA
 ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(8, 10)}/${n.toISOString().slice(5, 7)}/${n.getUTCFullYear()}, ${n.toISOString().slice(11, 16)}. Casa: ${situacao({})}
@@ -832,7 +859,7 @@ async function conversa(b) {
   if (b.lembra) { const m = tx(b.lembra, 160); if (m && alma) { alma.mem.push({ em: Date.now(), t: 'me contaram: ' + m }); alma.mem = alma.mem.slice(-80); guardaAlma(); } return {}; }
   const busca = b.simples !== true, c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
   const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca) }] }, contextWindowCompression: { slidingWindow: {} },
-    tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'alarme', description: 'Marca um alarme que toca uma vez, na próxima vez que der essa hora. Só quando pedirem, e confirme a hora em voz alta', parameters: { type: 'OBJECT', required: ['hora'], properties: { hora: T('STRING', 'no formato 24 horas HH:MM') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }, ...(busca ? [{ googleSearch: {} }] : [])] };
+    tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'alarme', description: 'Marca um alarme que toca uma vez, na próxima vez que der essa hora. Só quando pedirem, e confirme a hora em voz alta', parameters: { type: 'OBJECT', required: ['hora'], properties: { hora: T('STRING', 'no formato 24 horas HH:MM') } } }, { name: 'lumen', description: 'O Lumen é o aplicativo de filmes e séries da TV. ver: o que a pessoa tem para assistir hoje (episódio novo, o que ficou no meio). abrir: toca na TV um título dessa lista, de onde parou. Só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ver', 'abrir'] }), nome: T('STRING', 'para abrir: o nome do filme ou da série, igual ao da lista') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }, ...(busca ? [{ googleSearch: {} }] : [])] };
   let r; try { r = await fetch(`${GEM}/v1beta/auth_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ uses: 1, expireTime: new Date(Date.now() + 15 * 6e4).toISOString(), newSessionExpireTime: new Date(Date.now() + 9e4).toISOString(), bidiGenerateContentSetup: S }), signal: AbortSignal.timeout(12000) }); } catch { throw 'O Moto está sem internet'; }
   if (!r.ok && r.status === 400 && busca) return conversa({ ...b, simples: true }); // se o plano nao deixar pesquisar, conversa sem pesquisa
   if (!r.ok) { const q = await r.text(); console.error(`conversa ${r.status}: ${q.slice(0, 400)}`); throw r.status === 429 ? 'A cota grátis do Google acabou por agora' : /API.?key|PERMISSION|UNAUTH/i.test(q) ? 'O Google recusou a chave do Moto' : `O Google não abriu a conversa (${r.status})`; }
@@ -889,7 +916,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
-  pensa: async b => pensar(b), conversa, sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
+  pensa: async b => pensar(b), conversa, lumen: doLumen, sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   // mexeram no Moto sem nenhum celular da casa por perto: guarda a hora, e o app avisa quando alcancar o Moto
   guarda: async () => { if (pcfg().guardiao === false || presenca.n || ![...cels.values()].some(x => x.resp)) return {}; if (!conf.mexeram || Date.now() - conf.mexeram > 10 * 6e4) { conf.mexeram = Date.now(); guarda(); anota('Mexeram no Moto sem ninguém em casa'); } return {}; },
