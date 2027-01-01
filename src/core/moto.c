@@ -6,6 +6,7 @@
 #include "core/store.h"
 #include "platform/plat.h"
 #include "screens/board.h"
+#include "screens/player.h"
 #include "ui/gfx.h"
 #include "ui/img.h"
 #include "cJSON.h"
