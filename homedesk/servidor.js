@@ -92,7 +92,7 @@ setInterval(() => filmes().catch(() => {}), 18e5).unref?.();
 function aviso() {
   if (pcfg().lanca === false || !est.em) return null; const ag = Date.now(), h = local().getUTCHours(); if (h < 7) return null; // de madrugada ele guarda
   const c = [...(est.novos || []), ...(est.vem || []).filter(x => x.sai <= ag && est.em < x.sai), ...(est.quero || []).filter(x => est.rel[x.id]?.r > est.desde - 864e5).map(x => ({ ...x, sai: est.rel[x.id].r }))].filter(x => x.sai && x.sai <= ag && ag - x.sai < 3 * 864e5).sort((a, b) => a.sai - b.sai);
-  for (const x of c) { const k = chaveL(x), v = est.av[k]; if (v === undefined || (v < 0 && tv.acesa && tv.estado === 'ok')) return { k, tag: x.tipo === 'movie' ? 'Estreou' : x.e === 1 ? x.t > 1 ? 'Temporada nova' : 'Estreou' : 'Episódio novo', sub: x.tipo === 'movie' ? 'Você salvou para ver depois' : x.t > 0 && x.e >= 0 ? `Temporada ${x.t}, episódio ${x.e}` : x.e > 0 ? `Episódio ${x.e}` : 'Saiu agora', ...cartaz(x) }; }
+  for (const x of c) { const k = chaveL(x), v = est.av[k]; if (v === undefined || (v < 0 && tv.acesa && tv.estado === 'ok')) return { k, tag: x.tipo === 'movie' ? 'Estreou' : x.e === 1 ? x.t > 1 ? 'Temporada nova' : 'Estreou' : 'Episódio novo', sub: x.tipo === 'movie' ? 'Filme' : x.t > 0 && x.e >= 0 ? `Temporada ${x.t}, episódio ${x.e}` : x.e > 0 ? `Episódio ${x.e}` : 'Saiu agora', ...cartaz(x) }; }
   return null;
 }
 const cartaz = x => ({ id: x.id, nome: x.nome, capa: arte(x.capa), arte: arte(x.arte) || arte(x.capa), feito: Math.min(100, Math.max(0, x.feito || 0)) });
