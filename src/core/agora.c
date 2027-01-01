@@ -1,6 +1,7 @@
 #include "core/agora.h"
 #include "core/app.h"
 #include "core/notify.h"
+#include "core/json.h"
 #include "core/stremio.h"
 #include "platform/plat.h"
 #include "cJSON.h"
@@ -42,16 +43,24 @@ static void ep_of(const Item *it, const char *vid, int *s, int *e) { /* what fol
   const char *a = vid + n + 1, *c = strchr(a, ':'); if (c) { *s = atoi(a); *e = atoi(c + 1); } else if (*a) *e = atoi(a); }
 static cJSON *title(const Item *it, const char *vid) {
   int s, e; ep_of(it, vid, &s, &e); cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", it->id); cJSON_AddStringToObject(o, "tipo", it->type); cJSON_AddStringToObject(o, "nome", it->name);
-  cJSON_AddStringToObject(o, "vid", vid); cJSON_AddNumberToObject(o, "t", s); cJSON_AddNumberToObject(o, "e", e); return o; }
+  cJSON_AddStringToObject(o, "vid", vid); cJSON_AddNumberToObject(o, "t", s); cJSON_AddNumberToObject(o, "e", e);
+  char p[600], bg[600] = ""; cJSON_AddStringToObject(o, "capa", web(sb_poster_of(it, p, sizeof p))); Item b = *it; sb_bg_mid(&b, bg, sizeof bg); cJSON_AddStringToObject(o, "arte", web(bg)); return o; }
 /* etapa-132: what there is to watch (estante.json), for the Moto to answer "what do I watch today?" and to open it by the
-   home screen's own card link: Continue Watching, newest first, and the episodes of the next two days */
+   home screen's own card link: Continue Watching, newest first; the new episodes out and the ones of the next two weeks, and the films saved and
+   not seen yet, for it to tell when one comes out */
 static void shelf(void) {
-  cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "vendo"), *b = cJSON_AddArrayToObject(o, "vem"); ItemList l; memset(&l, 0, sizeof l); lib_cw_items(&l);
+  cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "vendo"), *b = cJSON_AddArrayToObject(o, "vem"), *c = cJSON_AddArrayToObject(o, "novos"), *d = cJSON_AddArrayToObject(o, "quero"); ItemList l; memset(&l, 0, sizeof l); lib_cw_items(&l);
   for (int i = 0; i < l.n && i < SHELF; i++) { const Item *it = &l.items[i]; CwInfo ci; memset(&ci, 0, sizeof ci); lib_cw_info(it, &ci); cJSON *x = title(it, it->videoId[0] ? it->videoId : it->id);
     cJSON_AddNumberToObject(x, "novos", it->newEp); cJSON_AddNumberToObject(x, "feito", floor(it->progress * 100)); cJSON_AddNumberToObject(x, "resta", it->progress > 0 ? floor(ci.leftMin) : 0); cJSON_AddItemToArray(a, x); }
-  itemlist_clear(&l); memset(&l, 0, sizeof l); notify_upcoming(&l); double now = (double)time(NULL);
-  for (int i = 0; i < l.n && i < 8; i++) { const Item *it = &l.items[i]; if (it->airAt > now + 2 * 86400) break; cJSON *x = title(it, it->videoId); cJSON_AddNumberToObject(x, "sai", it->airAt); cJSON_AddItemToArray(b, x); }
-  itemlist_clear(&l); char *s = cJSON_PrintUnformatted(o); if (!s || (shLast && !strcmp(s, shLast))) { free(s); cJSON_Delete(o); return; }
+  itemlist_clear(&l); memset(&l, 0, sizeof l); notify_fresh(&l);
+  for (int i = 0; i < l.n && i < 12; i++) { const Item *it = &l.items[i]; cJSON *x = title(it, it->videoId); cJSON_AddNumberToObject(x, "sai", it->airAt); cJSON_AddItemToArray(c, x); }
+  itemlist_clear(&l); memset(&l, 0, sizeof l); notify_upcoming(&l);
+  for (int i = 0; i < l.n && i < 20; i++) { const Item *it = &l.items[i]; cJSON *x = title(it, it->videoId); cJSON_AddNumberToObject(x, "sai", it->airAt); cJSON_AddItemToArray(b, x); }
+  itemlist_clear(&l); int n = 0; const cJSON *f;
+  cJSON_ArrayForEach(f, lib_all()) { if (n >= 40) break; if (strcmp(js_str(f, "type", ""), "movie") || js_bool(f, "removed", 0) || js_bool(f, "temp", 0) || lib_movie_watched(f)) continue;
+    Item it; memset(&it, 0, sizeof it); snprintf(it.id, sizeof it.id, "%s", js_str(f, "_id", "")); snprintf(it.type, sizeof it.type, "movie"); snprintf(it.name, sizeof it.name, "%s", js_str(f, "name", "")); snprintf(it.poster, sizeof it.poster, "%s", js_str(f, "poster", "")); snprintf(it.background, sizeof it.background, "%s", js_str(f, "background", ""));
+    cJSON_AddItemToArray(d, title(&it, it.id)); n++; }
+  char *s = cJSON_PrintUnformatted(o); if (!s || (shLast && !strcmp(s, shLast))) { free(s); cJSON_Delete(o); return; }
   free(shLast); shLast = s; cJSON_AddNumberToObject(o, "v", 1); put_as(o, "estante");
 }
 void agora_tick(void) { /* nothing playing: what waits to be continued, looked at every half a minute and written when it changed */

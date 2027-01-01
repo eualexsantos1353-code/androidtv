@@ -14,5 +14,7 @@ void moto_ask(const Item *it, const char *vid, const Stream *playing); /* playin
 int  moto_ask_from(const Item *it, const char *vid, int n); /* that episode and the ones after it, already out: how many asked */
 void moto_seen(const char *id, const char *vid);           /* watched to the end */
 int  moto_items(ItemList *out);                            /* Home's row: a card a title, its first one ready */
+void moto_fly(const char *type, const char *id);           /* etapa-132: the Moto opened that title: its cover, thrown from the phone under the TV, comes in from below, stands and opens onto it */
+void moto_fly_draw(void);                                  /* over everything, while it goes */
 void moto_tick(void);
 #endif

@@ -6,6 +6,8 @@
 #include "core/store.h"
 #include "platform/plat.h"
 #include "screens/board.h"
+#include "ui/gfx.h"
+#include "ui/img.h"
 #include "cJSON.h"
 #include <SDL2/SDL.h>
 #include <dirent.h>
@@ -112,3 +114,22 @@ int moto_items(ItemList *out) {
     if (k < out->n) { out->items[k].ep++; continue; } Item *it = &out->items[out->n++]; snprintf(it->id, sizeof it->id, "%s", id); snprintf(it->type, sizeof it->type, "%s", js_str(e, "tipo", "movie")); snprintf(it->name, sizeof it->name, "%s", js_str(e, "nome", "")); snprintf(it->poster, sizeof it->poster, "%s", js_str(e, "poster", "")); snprintf(it->background, sizeof it->background, "%s", js_str(e, "arte", "")); snprintf(it->videoId, sizeof it->videoId, "%s", js_str(e, "vid", "")); it->cw = 1; it->ep = 1;
     CwInfo ci; if (lib_cw_info(it, &ci) && !strcmp(ci.vid, it->videoId)) it->progress = ci.pct; }
   for (int i = 0; i < out->n; i++) { Item *it = &out->items[i]; if (it->ep > 1) { char b[8]; snprintf(b, sizeof b, "%d", it->ep); snprintf(it->tag, sizeof it->tag, "%s", T1("{n} episodes", "n", b)); } it->ep = 0; } out->total = out->n; return out->n; }
+
+/* ---- the cover thrown from the phone ---- */
+static struct { int on; double asked, t0, open; Item it; } FL;
+void moto_fly(const char *type, const char *id) {
+  memset(&FL, 0, sizeof FL); const cJSON *l = lib_get(id); snprintf(FL.it.type, sizeof FL.it.type, "%s", type); snprintf(FL.it.id, sizeof FL.it.id, "%s", id); snprintf(FL.it.poster, sizeof FL.it.poster, "%s", js_str(l, "poster", ""));
+  FL.on = 1; FL.asked = app_now(); }
+void moto_fly_draw(void) {
+  if (!FL.on) return;
+  const float H = SB_H * .84f, W = H * 2 / 3, X = (SB_W - W) / 2, Y = SB_H * .08f; double now = app_now(); char u[600];
+  GLuint t = img_get_shaped(sb_poster_of(&FL.it, u, sizeof u), (int)W, (int)H, 26, 1);
+  if (!t || !u[0]) { if (!u[0] || now - (FL.t0 > 0 ? FL.t0 : FL.asked) > 2.5) FL.on = 0; return; } /* (no cover in time: the title opens as always) */
+  if (FL.t0 <= 0) FL.t0 = now;
+  float s = (float)(now - FL.t0), up = ease_bezier(.3f, .1f, .2f, 1, fminf(1, s / .9f)), turn = s < .9f ? 5 - 9 * (s / .9f) : -4 * (1 - ease_apply(EASE_CSS_EASEOUT, (s - .9f) / .35f)), dark = fminf(1, s / .3f) * .88f;
+  if (FL.open <= 0 && ((s > 1.6f && player_open()) || s > 4)) FL.open = now;
+  float o = FL.open > 0 ? (float)(now - FL.open) / .52f : 0; if (o >= 1) { FL.on = 0; return; }
+  float e = ease_apply(EASE_CSS_EASEIN, o), k = (.33f + .67f * up) * (1 + .9f * e), w = W * k, h = H * k, x0 = SB_W * .36f - W * .165f, x = x0 + (X - x0) * up, y = SB_H + 24 + (Y - SB_H - 24) * up;
+  if (o > 0) { x = (SB_W - w) / 2; y = Y + (H - h) / 2; }
+  gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(255 * dark * (1 - e))));
+  gfx_opacity_push(1 - e); if (o <= 0) gfx_shadow(x + 10, y + 26, w - 20, h - 20, 26, 60, BLACK_A(170)); gfx_image_rot(t, x, y, w, h, turn, 0xffffffffu); gfx_opacity_pop(); }

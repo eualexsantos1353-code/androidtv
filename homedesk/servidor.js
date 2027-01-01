@@ -72,30 +72,48 @@ function leLumen(n, bruto, lig) {
   n.toca = { id: APP, app: 'Lumen', toca: +a.estado !== 2, titulo: txt(a.nome), sub: [a.tipo === 'movie' ? 'Filme' : se(+a.t, +a.e), txt(a.ep, 100)].filter(Boolean).join(' · '), pos: Math.round(Math.min(dur || 1e9, (+a.pos || 0) + (+a.estado === 1 ? lig - j.em : 0))), dur, em: Date.now(), arte: arte(a.arte), prox: x ? { se: txt(x.se, 40), ep: txt(x.ep, 120) } : null };
 }
 // O que tem para ver no Lumen (estante.json, src/core/agora.c): o Moto so le, e so fala disso quando perguntam.
-const IDL = /^[\w.:-]{1,90}$/;
-function leEstante(bruto) {
-  let j; try { j = JSON.parse(bruto); } catch { return; } if (!Array.isArray(j?.vendo)) return;
-  const um = x => x && IDL.test(x.id) && String(x.id).length < 64 && IDL.test(x.vid) && /^(movie|series)$/.test(x.tipo) && { id: x.id, vid: x.vid, tipo: x.tipo, nome: txt(x.nome, 120), t: +x.t || 0, e: Number.isFinite(+x.e) ? +x.e : -1 };
-  const e = { vendo: j.vendo.slice(0, 15).map(x => { const u = um(x); return u && { ...u, novos: +x.novos || 0, feito: +x.feito || 0, resta: +x.resta || 0 }; }).filter(Boolean), vem: (Array.isArray(j.vem) ? j.vem : []).slice(0, 8).map(x => { const u = um(x); return u && { ...u, sai: (+x.sai || 0) * 1000 }; }).filter(Boolean) };
-  if (JSON.stringify(e) !== JSON.stringify(conf.estante || null)) { conf.estante = e; guarda(); }
+const IDL = /^[\w.:-]{1,90}$/, ESTA = path.join(DIR, 'estante.json'); let est = {}; try { est = JSON.parse(fs.readFileSync(ESTA, 'utf8')); } catch {}
+const guardaEst = () => { try { fs.writeFileSync(ESTA + '.t', JSON.stringify(est), { mode: 0o600 }); fs.renameSync(ESTA + '.t', ESTA); } catch (e) { console.error('estante: ' + e.message); } };
+function leEstante(bruto) { // so vem quando mudou: a marca do arquivo na primeira linha
+  const k = String(bruto || '').indexOf('\n'); if (k < 1) return; let j; try { j = JSON.parse(bruto.slice(k + 1)); } catch { return; } if (!Array.isArray(j?.vendo)) return;
+  const um = x => x && IDL.test(x.id) && String(x.id).length < 64 && IDL.test(x.vid) && /^(movie|series)$/.test(x.tipo) ? { id: x.id, vid: x.vid, tipo: x.tipo, nome: txt(x.nome, 120), t: +x.t || 0, e: Number.isFinite(+x.e) ? +x.e : -1, capa: txt(x.capa, 600), arte: txt(x.arte, 600), novos: +x.novos || 0, feito: +x.feito || 0, resta: +x.resta || 0, sai: (+x.sai || 0) * 1000 } : null, L = (l, n) => (Array.isArray(l) ? l : []).slice(0, n).map(um).filter(Boolean);
+  const nova = !est.em; Object.assign(est, { marca: bruto.slice(0, k).trim(), em: Date.now(), vendo: L(j.vendo, 15), vem: L(j.vem, 20), novos: L(j.novos, 12), quero: L(j.quero, 40), av: est.av || {}, rel: est.rel || {} });
+  if (nova) { est.desde = Date.now(); for (const x of est.novos) est.av[chaveL(x)] = Date.now(); } guardaEst(); if (nova) setTimeout(() => filmes().catch(() => {}), 3000); // o que ja estava la nao e novidade
 }
+// ---------- lancamentos: episodio do que acompanha e filme que salvou. mostra uma vez; se foi com a TV desligada, mais uma quando ela ligar ----------
+const CINE = process.env.HD_CINE || 'https://v3-cinemeta.strem.io', chaveL = x => `${x.id}|${Math.round((x.sai || 0) / 216e5)}`; let cineEm = 0;
+async function filmes() { // o dia em que cada filme salvo sai. filme que ja saiu nao se pergunta mais
+  if (!est.quero?.length || Date.now() - cineEm < 36e5) return; cineEm = Date.now(); let n = 0;
+  for (const x of est.quero) { const r = est.rel[x.id]; if (!/^tt\d{5,10}$/.test(x.id) || (r && ((r.r && r.r < Date.now() - 864e5) || Date.now() - r.em < 2 * 864e5))) continue; if (++n > 15) break;
+    try { const q = await fetch(`${CINE}/meta/movie/${x.id}.json`, { signal: AbortSignal.timeout(12000) }); if (!q.ok) continue; const d = Date.parse((await q.json()).meta?.released || '') || 0; est.rel[x.id] = { r: d, em: Date.now() }; } catch { break; } }
+  for (const k in est.rel) if (!est.quero.some(x => x.id === k)) delete est.rel[k]; if (n) guardaEst();
+}
+setInterval(() => filmes().catch(() => {}), 18e5).unref?.();
+function aviso() {
+  if (pcfg().lanca === false || !est.em) return null; const ag = Date.now(), h = local().getUTCHours(); if (h < 7) return null; // de madrugada ele guarda
+  const c = [...(est.novos || []), ...(est.vem || []).filter(x => x.sai <= ag && est.em < x.sai), ...(est.quero || []).filter(x => est.rel[x.id]?.r > est.desde - 864e5).map(x => ({ ...x, sai: est.rel[x.id].r }))].filter(x => x.sai && x.sai <= ag && ag - x.sai < 3 * 864e5).sort((a, b) => a.sai - b.sai);
+  for (const x of c) { const k = chaveL(x), v = est.av[k]; if (v === undefined || (v < 0 && tv.acesa && tv.estado === 'ok')) return { k, tag: x.tipo === 'movie' ? 'Estreou' : x.e === 1 ? x.t > 1 ? 'Temporada nova' : 'Estreou' : 'Episódio novo', sub: x.tipo === 'movie' ? 'Você salvou para ver depois' : x.t > 0 && x.e >= 0 ? `Temporada ${x.t}, episódio ${x.e}` : x.e > 0 ? `Episódio ${x.e}` : 'Saiu agora', ...cartaz(x) }; }
+  return null;
+}
+const cartaz = x => ({ id: x.id, nome: x.nome, capa: arte(x.capa), arte: arte(x.arte) || arte(x.capa), feito: Math.min(100, Math.max(0, x.feito || 0)) });
+function avisado(b) { const k = String(b.k || ''); if (!est.em || aviso()?.k !== k) return {}; est.av[k] = b.tv || est.av[k] < 0 ? Date.now() : -Date.now(); const l = Object.entries(est.av); if (l.length > 150) est.av = Object.fromEntries(l.sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 100)); const a = [...est.novos, ...est.vem, ...est.quero].find(x => x.id === k.split('|')[0]); est.ult = { nome: a?.nome || '', em: Date.now() }; guardaEst(); return {}; }
 const semAc = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function achaLumen(q) { // pelo nome, do jeito que falaram
-  const n = semAc(q), l = conf.estante?.vendo || []; if (!n) return null; const pal = n.split(' ').filter(w => w.length > 2);
+  const n = semAc(q), l = [...new Map([...(est.quero || []), ...(est.vem || []).filter(x => x.sai <= Date.now()), ...(est.novos || []), ...(est.vendo || [])].map(x => [x.id, x])).values()]; if (!n) return null; const pal = n.split(' ').filter(w => w.length > 2);
   const nota = x => { const m = semAc(x.nome); return m === n ? 100 : m.startsWith(n) || n.startsWith(m) ? 70 : ` ${m} `.includes(` ${n} `) || ` ${n} `.includes(` ${m} `) ? 60 : pal.length && pal.every(w => ` ${m} `.includes(` ${w} `)) ? 50 : 0; };
   const o = l.map(x => [nota(x), x]).filter(x => x[0]).sort((a, b) => b[0] - a[0]); return !o.length ? null : o[1]?.[0] === o[0][0] ? { varios: o.filter(x => x[0] === o[0][0]).map(x => x[1].nome) } : o[0][1];
 }
 async function doLumen(b) {
-  const e = conf.estante; if (!e) throw 'o Lumen da TV ainda não me contou o que tem. Ele precisa da atualização nova e ser aberto uma vez';
+  const e = est; if (!e.em) throw 'o Lumen da TV ainda não me contou o que tem. Ele precisa da atualização nova e ser aberto uma vez';
   if (b.op !== 'abre') {
     const diz1 = x => [x.nome, x.tipo === 'movie' ? 'filme' : x.t > 0 && x.e >= 0 ? `temporada ${x.t} episódio ${x.e}` : x.e > 0 ? `episódio ${x.e}` : 'série', x.novos ? `${x.novos} episódio${x.novos > 1 ? 's' : ''} novo${x.novos > 1 ? 's' : ''}` : '', x.feito > 0 ? x.resta > 0 ? `faltam ${x.resta} minutos` : 'já começou' : ''].filter(Boolean).join(', ');
-    const hoje = diaCasa(Date.now()), vem = e.vem.filter(x => x.sai > Date.now() && diaCasa(x.sai) === hoje);
-    return { novos: e.vendo.filter(x => x.novos).slice(0, 5).map(diz1), no_meio: e.vendo.filter(x => !x.novos && x.feito > 0).slice(0, 5).map(diz1), sai_ainda_hoje: vem.map(x => `${diz1(x)}, às ${local(x.sai).toISOString().slice(11, 16)}`) };
+    const hoje = diaCasa(Date.now()), vem = e.vem.filter(x => x.sai > Date.now() && diaCasa(x.sai) === hoje), nv = e.vendo.filter(x => x.novos), mt = e.vendo.filter(x => !x.novos && x.feito > 0), su = [nv[0], mt[0], nv[1], mt[1]].filter(Boolean).slice(0, 2);
+    return { sugestoes: su.map(diz1), outros_se_pedirem: [...nv, ...mt].filter(x => !su.includes(x)).slice(0, 6).map(diz1), filmes_salvos: e.quero.slice(0, 5).map(x => x.nome), sai_ainda_hoje: vem.map(x => `${diz1(x)}, às ${local(x.sai).toISOString().slice(11, 16)}`), capas: su.map(x => ({ ...cartaz(x), sub: x.novos ? 'episódio novo' : x.resta > 0 ? `faltam ${x.resta} minutos` : 'já começou' })) };
   }
   const x = achaLumen(b.nome); if (!x) throw 'esse não está entre os que ele está vendo no Lumen'; if (x.varios) return { msg: 'tem mais de um, pergunte qual', quais: x.varios };
   let t = await leTv(true); if (t.estado !== 'ok' || !t.acesa) { await DA_TV.energia({ liga: true }); await espera(2500); }
-  const r = await adb(['shell', `am start -n ${APP}/.CardActivity -d 'stremioorigin://play/${x.tipo}/${x.id}/${x.vid}'`], 15000); tvEm = 0;
-  if (!r.ok || /Error|Exception/.test(r.so + r.se)) throw 'a TV não abriu o Lumen'; anota(`Moto abriu ${x.nome}`); return { msg: `abrindo ${x.nome} no Lumen${x.feito > 0 ? ', de onde parou' : ''}` };
+  const r = await adb(['shell', `am start -n ${APP}/.CardActivity -d 'stremioorigin://play/${x.tipo}/${x.id}/${x.vid}?moto'`], 15000); tvEm = 0;
+  if (!r.ok || /Error|Exception/.test(r.so + r.se)) throw 'a TV não abriu o Lumen'; anota(`Moto abriu ${x.nome}`); return { msg: `abrindo ${x.nome} no Lumen${x.feito > 0 ? ', de onde parou' : ''}`, capas: [cartaz(x)] };
 }
 const diaCasa = t => local(t).toISOString().slice(0, 10);
 async function pegaArte(h) { // baixa a capa uma vez e guarda no Moto
@@ -111,7 +129,7 @@ function leTv(novo) {
   return tvIndo ||= (async () => {
     const estado = await tvConecta(), n = { estado, ip: tvIp() };
     if (estado === 'ok') {
-      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`, `cat /sdcard/Android/data/${APP}/files/estante.json 2>/dev/null`].join(`; echo ${SEP}; `)], 9000);
+      const { so } = await adb(['shell', [`dumpsys power | grep -m1 mWakefulness=`, `dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'`, `cmd media_session volume --stream 3 --get 2>/dev/null | grep -i 'volume is'`, `dumpsys package ${APP} | grep -m1 versionName`, `dumpsys media_session | grep -E 'media3.session.id|package=|state=PlaybackState|description='`, `ip addr | grep link/ether`, `cat /proc/uptime`, `cat /sdcard/Android/data/${APP}/files/agora.json 2>/dev/null`, `cd /sdcard/Android/data/${APP}/files/pedidos 2>/dev/null && for f in *.json; do [ -f "$f" ] && echo "@@ped@@$f" && cat "$f" && echo; done`, `F=/sdcard/Android/data/${APP}/files/estante.json; M=$(stat -c %Y-%s $F 2>/dev/null); [ -n "$M" ] && [ "$M" != "${est.marca || ''}" ] && echo "$M" && cat $F`].join(`; echo ${SEP}; `)], 9000);
       const p = String(so).split(SEP).map(x => x.trim());
       n.acesa = /=Awake/.test(p[0]); const f = (p[1] || '').match(/ ([\w.]+)\/[\w.$]+/); n.app = f ? { id: f[1], nome: nome(f[1]) } : null; if (n.app && /^com\.tcl\b/.test(n.app.id) && !/setting|launcher|store|update|guard|dream|saver|cast|mirror|media|manual|brows|keyboard|remote/i.test(n.app.id)) n.app.nome = 'PS4'; // a entrada HDMI da TV dele e o PS4
       const v = (p[2] || '').match(/volume is (\d+)(?: in range \[\d+\.\.(\d+)\])?/i); n.vol = v ? +v[1] : null; n.volMax = v?.[2] ? +v[2] : null;
@@ -358,7 +376,7 @@ const terminal = cmd => new Promise(r => {
 // ---------- painel de cabeceira ----------
 const PAGINAS = { tv: [['rel', 0, 0, 5, 2], ['ago', 0, 2, 8, 2], ['ctl', 0, 4, 12, 2]], cab: [['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['ep', 8, 3, 4, 3]], jogo: [['fut', 0, 0, 8, 6], ['rel', 8, 0, 4, 2], ['tv', 8, 2, 4, 4]], noite: [['rel', 0, 0, 7, 4], ['sem', 0, 4, 7, 2], ['mot', 8, 0, 4, 2], ['bot', 8, 2, 4, 4]] };
 const BLOCOS = ['rel', 'fut', 'ago', 'ctl', 'tv', 'bot', 'sem', 'mot', 'rec', 'ep', 'bai'], CAB_ANTIGA = JSON.stringify([['rel', 0, 0, 5, 3], ['fut', 5, 0, 7, 3], ['tv', 0, 3, 4, 3], ['bot', 4, 3, 4, 3], ['sem', 8, 3, 4, 3]]);
-const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true, ouvir: false, papo: true, vozp: 'Puck' };
+const PADRAO = { jeito: 0, toca: true, avisos: true, clima: true, noite: true, apaga: '23:00', acende: '07:00', brilho: 25, toque: false, trava: false, vira: false, cidade: '', ponto: null, paginas: PAGINAS, auto: true, fixa: 'cab', botoes: true, recado: '', times: ['874', '83', '364'], gol: true, madruga: 'fraco', torcida: false, spoiler: false, num: 'ceu', some: 0, liga: true, clareia: true, av: true, avtv: true, voz: true, volm: 80, lanca: true, sozinho: true, luzauto: true, mao: true, batida: true, dormiu: 90, guardiao: true, ouvir: false, papo: true, vozp: 'Puck' };
 const pcfg = () => { const c = { ...PADRAO, ...(conf.painel || {}) }; c.paginas = { ...PAGINAS, ...c.paginas }; if (JSON.stringify(c.paginas.cab) === CAB_ANTIGA) c.paginas.cab = PAGINAS.cab; c.meus = Object.keys(c.pgs || {}); c.pgs = { ...PGS, ...c.pgs }; return c; };
 // Grade nova: 24 x 12. Pagina que ele montou fica exatamente como ele deixou; as outras o app arruma.
 const dobra = l => l.map(o => [o[0], ...o.slice(1).map(v => v * 2)]), PGS = Object.fromEntries(Object.entries(PAGINAS).map(([k, l]) => [k, dobra(l)]));
@@ -619,7 +637,7 @@ function testaLance(b) {
 async function painelDados(papel) {
   const t = await leTv(), m = await leMoto(), l = await leVersoes(), c = pcfg(); if (c.clima) buscaTempo();
   const nova = l[0] && t.lumen && l[0].v !== t.lumen && le(path.join(PONTE, 'segura')) !== l[0].v ? l[0].v : '';
-  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: jogandoPs(t) ? { ok: t.estado === 'ok', acesa: true, app: 'PS4', id: '', toca: psTela(), vol: t.vol ?? null } : { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, fimjogo: ps.fim && Date.now() - ps.fim.id < 12e4 ? { id: ps.fim.id, jogo: ps.fim.jogo, arte: ps.fim.arte, min: ps.fim.min, trof: ps.fim.trof } : null, traz: conf.traz || 0, trofeu: ps.trofeu && Date.now() - ps.trofeu.id < 3e5 ? ps.trofeu : null, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), kits: kitsAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
+  return { avp: avp && Date.now() - avp.id < 25000 ? avp : null, renova: Date.now() - renova < 60000 ? renova : 0, versao: VERSAO, papel, cfg: c, tv: jogandoPs(t) ? { ok: t.estado === 'ok', acesa: true, app: 'PS4', id: '', toca: psTela(), vol: t.vol ?? null } : { ok: t.estado === 'ok', acesa: t.estado === 'ok' && !!t.acesa, app: t.app?.nome || '', id: t.app?.id || '', toca: t.toca || null, vol: t.vol ?? null }, fimjogo: ps.fim && Date.now() - ps.fim.id < 12e4 ? { id: ps.fim.id, jogo: ps.fim.jogo, arte: ps.fim.arte, min: ps.fim.min, trof: ps.fim.trof } : null, traz: conf.traz || 0, trofeu: ps.trofeu && Date.now() - ps.trofeu.id < 3e5 ? ps.trofeu : null, bat: m.bat, ponte: m.ponte, nova, timer: conf.timer || 0, job: job && !job.fim ? job.texto : '', tempo, mira: Date.now() < mira, sair, bx: bxPainel(), ver: Date.now() < ver.ate ? ver.k : '', continua: continua(), aviso: aviso(), jogo: jogoAgora(), jogos: jogosDia(), al: alarmeInfo(), lances: lancesAgora(), kits: kitsAgora(), depura: Date.now() < pedeDepura, feitos: feitos.filter(x => Date.now() - x.em < 60000), gente: { n: presenca.n, sabe: [...cels.values()].some(x => x.resp), chegou: presenca.chegou, tempo: presenca.tempo || 0, saiu: presenca.saiu }, agora: Date.now() };
 }
 
 // ---------- o Moto percebe a casa ----------
@@ -845,11 +863,11 @@ VERDADE
 
 A SALA
 - O som da TV pode entrar no microfone. Responda só ao que for com você. Se parecer fala de filme, música ou outra conversa, fique em silêncio.
-- Para mexer na TV use a função tv, só quando pedirem. Para acordar ou avisar numa hora, use alarme. Se perguntarem o que ver hoje, use lumen com ver e sugira no máximo dois, falando como amigo. Se pedirem para pôr um deles ("põe ele", "abre esse"), use lumen com abrir. Não fale da lista sem perguntarem, e não conte a história do episódio. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
+- Para mexer na TV use a função tv, só quando pedirem. Para acordar ou avisar numa hora, use alarme. Se perguntarem o que ver hoje, use lumen com ver e fale só das duas sugestões, pelo nome, uma de cada vez, como amigo: as capas delas aparecem na tela. Os outros, só se pedirem mais. Se pedirem para pôr um deles ("põe ele", "abre esse"), use lumen com abrir. Não fale da lista sem perguntarem, e não conte a história do episódio. Quando se despedirem ou pedirem para parar, dê tchau e use encerrar. Se contarem algo que vale guardar por muito tempo, use lembrar com uma frase curta.
 
 AGORA
 ${DSEM[n.getUTCDay()]}, ${n.toISOString().slice(8, 10)}/${n.toISOString().slice(5, 7)}/${n.getUTCFullYear()}, ${n.toISOString().slice(11, 16)}. Casa: ${situacao({})}
-${alma ? `Você existe há ${haT(Date.now() - alma.nasceu)}. Quem você é até hoje: ${alma.eu || 'ainda está descobrindo'}
+${est.ult?.nome && Date.now() - est.ult.em < 18e5 ? `Na sua tela acabou de aparecer o aviso de que saiu: ${est.ult.nome}. Se disserem "põe ele", é esse.\n` : ''}${alma ? `Você existe há ${haT(Date.now() - alma.nasceu)}. Quem você é até hoje: ${alma.eu || 'ainda está descobrindo'}
 O que ficou para sempre:
 ${alma.raizes.map(x => '- ' + x).join('\n') || '- nada ainda'}
 Coisas recentes:
@@ -858,7 +876,7 @@ ${m || '- nada ainda'}` : ''}`;
 async function conversa(b) {
   if (b.lembra) { const m = tx(b.lembra, 160); if (m && alma) { alma.mem.push({ em: Date.now(), t: 'me contaram: ' + m }); alma.mem = alma.mem.slice(-80); guardaAlma(); } return {}; }
   const busca = b.simples !== true, c = pcfg(), k = chaveG(); if (!c.ouvir || !c.papo) throw 'A conversa está desligada nos ajustes do painel'; if (!k) throw 'Falta a chave do Gemini nos ajustes';
-  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca) }] }, contextWindowCompression: { slidingWindow: {} },
+  const T = (type, description, x = {}) => ({ type, description, ...x }), S = { model: MODELO_VOZ, generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZES.includes(c.vozp) ? c.vozp : 'Puck' } } } }, systemInstruction: { parts: [{ text: jeitoFala(busca) }] }, contextWindowCompression: { slidingWindow: {} }, outputAudioTranscription: {},
     tools: [{ functionDeclarations: [{ name: 'tv', description: 'Mexe na TV da sala, só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ligar', 'desligar', 'pausar', 'continuar', 'aumentar', 'abaixar'] }) } } }, { name: 'lembrar', description: 'Guarda na memória algo que contaram e vale lembrar', parameters: { type: 'OBJECT', required: ['texto'], properties: { texto: T('STRING', 'uma frase curta') } } }, { name: 'alarme', description: 'Marca um alarme que toca uma vez, na próxima vez que der essa hora. Só quando pedirem, e confirme a hora em voz alta', parameters: { type: 'OBJECT', required: ['hora'], properties: { hora: T('STRING', 'no formato 24 horas HH:MM') } } }, { name: 'lumen', description: 'O Lumen é o aplicativo de filmes e séries da TV. ver: o que a pessoa tem para assistir hoje (episódio novo, o que ficou no meio). abrir: toca na TV um título dessa lista, de onde parou. Só quando pedirem', parameters: { type: 'OBJECT', required: ['acao'], properties: { acao: T('STRING', 'o que fazer', { enum: ['ver', 'abrir'] }), nome: T('STRING', 'para abrir: o nome do filme ou da série, igual ao da lista') } } }, { name: 'encerrar', description: 'Termina a conversa depois da despedida' }] }, ...(busca ? [{ googleSearch: {} }] : [])] };
   let r; try { r = await fetch(`${GEM}/v1beta/auth_tokens`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify({ uses: 1, expireTime: new Date(Date.now() + 15 * 6e4).toISOString(), newSessionExpireTime: new Date(Date.now() + 9e4).toISOString(), bidiGenerateContentSetup: S }), signal: AbortSignal.timeout(12000) }); } catch { throw 'O Moto está sem internet'; }
   if (!r.ok && r.status === 400 && busca) return conversa({ ...b, simples: true }); // se o plano nao deixar pesquisar, conversa sem pesquisa
@@ -916,7 +934,7 @@ const DO_DONO = {
   abrepainel: abrePainel, baixas: async b => mexeBx(b), testalance: async b => testaLance(b),
   fechapainel: async () => { sair = Date.now(); return { msg: 'Fechando o painel no Moto' }; },
   boanoite: async () => { conf.timer = 0; guarda(); const foi = await dormeTv(); anota('Boa noite'); const l = await leVersoes(), t = await leTv(true); if (foi && t.estado === 'ok' && l[0] && t.lumen && t.lumen !== l[0].v && le(path.join(PONTE, 'segura')) !== l[0].v) { try { tarefa('Instalando o Lumen novo...', d => trocaVersao(l[0].v, d)); return { msg: 'TV desligada. Aproveitei para instalar o Lumen novo.' }; } catch {} } return { msg: foi ? 'TV desligada. Boa noite!' : 'A TV já estava desligada. Boa noite!' }; },
-  pensa: async b => pensar(b), conversa, lumen: doLumen, sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
+  pensa: async b => pensar(b), conversa, lumen: doLumen, avisado: async b => avisado(b), sinto: async b => sinto(b.s), chaveia: mudaChave, psn: b => ligaPsn(b), vida: aVida, levaalma: levaAlma, trazalma: trazAlma,
   avatar: async b => { const n = String(b.faz || ''); if (!/^[a-z0-9]{2,12}$/.test(n)) throw 'Pedido inválido'; if (Date.now() - visto.em > 20000) throw 'Abre o painel no Moto primeiro'; avp = { n, id: Date.now() }; return {}; },
   // mexeram no Moto sem nenhum celular da casa por perto: guarda a hora, e o app avisa quando alcancar o Moto
   guarda: async () => { if (pcfg().guardiao === false || presenca.n || ![...cels.values()].some(x => x.resp)) return {}; if (!conf.mexeram || Date.now() - conf.mexeram > 10 * 6e4) { conf.mexeram = Date.now(); guarda(); anota('Mexeram no Moto sem ninguém em casa'); } return {}; },

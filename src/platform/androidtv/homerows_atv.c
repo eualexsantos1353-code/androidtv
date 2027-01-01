@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 #include "platform/androidtv/atv.h"
+#include "core/moto.h"
 #include "core/app.h"
 #include "core/store.h"
 #include "core/stremio.h"
@@ -68,14 +69,15 @@ static void send_java(const char *json) {
    into the loader (at the saved place, or a new episode from its start); best stream off and nothing kept: the title
    page with that episode's streams. The app just opened by it: once it is past its start (signed in, its first screen
    up), anything over the page (a card, a sheet) closed first; no background trailer meanwhile. */
-static struct { char type[16], id[64], vid[96]; double at; int on; } pend;
+static struct { char type[16], id[64], vid[96]; double at; int on, moto; } pend;
 int atv_home_link(const char *url) {
   if (strncmp(url, "stremio://play/", 15)) return 0;
-  char t[300]; snprintf(t, sizeof t, "%s", url + 15); char *ty = t, *id = strchr(t, '/'), *vid = NULL;
+  char t[300]; snprintf(t, sizeof t, "%s", url + 15); char *q = strchr(t, '?'); int moto = q && !strcmp(q, "?moto"); if (q) *q = 0; /* (asked from the house's phone: its cover flies in) */
+  char *ty = t, *id = strchr(t, '/'), *vid = NULL;
   if (id) { *id++ = 0; vid = strchr(id, '/'); if (vid) *vid++ = 0; }
   if (!id || !*ty || !*id) return 1;
   memset(&pend, 0, sizeof pend); snprintf(pend.type, sizeof pend.type, "%s", ty); snprintf(pend.id, sizeof pend.id, "%s", id); snprintf(pend.vid, sizeof pend.vid, "%s", vid && *vid ? vid : id);
-  pend.at = app_now(); pend.on = 1; btr_cast_hold(20);
+  pend.at = app_now(); pend.on = 1; pend.moto = moto; btr_cast_hold(20);
   fprintf(stderr, "[home] a card from the TV's home screen: %s %s\n", pend.type, pend.vid); return 1;
 }
 static void home_play_tick(void) {
@@ -83,6 +85,7 @@ static void home_play_tick(void) {
   if (now - pend.at > 60) { pend.on = 0; fprintf(stderr, "[home] the card's title not played: the app did not get past its start\n"); return; }
   if (SCR == SCR_LOGIN || !sb_signed_in() || now < 3 || now - pend.at < 0.3) return; /* (the start's own screens first) */
   pend.on = 0; if (app_overlay && app_overlay->key) app_overlay->key(K_BACK); app_overlay = NULL;
+  if (pend.moto) { app_activity(); moto_fly(pend.type, pend.id); }
   Stream st;
   if (sb_resume_stream(pend.id, pend.vid, &st)) { fprintf(stderr, "[home] the card: the stream it was playing\n"); app_play(&st, pend.type, pend.id, pend.vid, 0); return; }
   if (best_on()) { fprintf(stderr, "[home] the card: the best stream\n"); player_choose_best(pend.type, pend.id, pend.vid); return; }

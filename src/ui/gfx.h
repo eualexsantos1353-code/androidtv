@@ -67,6 +67,7 @@ void gfx_liquid(GLuint tex, float x, float y, float w, float h, float r, float p
 void gfx_image(GLuint tex, float x, float y, float w, float h, float radius, uint32_t tint, float u0, float v0, float u1, float v1);
 /* the same turned in depth (rx about its horizontal middle, ry about its vertical one, degrees), seen from dist layout units */
 /* an alpha texture (text) coloured */
+void gfx_image_rot(GLuint tex, float x, float y, float w, float h, float deg, uint32_t tint); /* a whole picture turned about its centre (its corners already its own: img_get_shaped) */
 void gfx_alpha_tex_rot(GLuint tex, float x, float y, float w, float h, float deg, uint32_t c, float u0, float v0, float u1, float v1); /* turned about its centre */
 void gfx_alpha_tex(GLuint tex, float x, float y, float w, float h, uint32_t color);
 void gfx_alpha_tex_uv(GLuint tex, float x, float y, float w, float h, uint32_t color, float u0, float v0, float u1, float v1);
